@@ -537,17 +537,18 @@
       if ((mem.skillsTried[tryKey] || 0) > Date.now() - 30 * 60000) continue;
       mem.skillsTried[tryKey] = Date.now(); saveMem();
       const prevActive = p.activeId;
-      await selectMember(m.id);
-      const open = firstProps('onAbrirRotacao');
-      if (!open) { log('skills: combat window not reachable'); return; }
-      open.onAbrirRotacao();
-      let w = await waitFor(() => firstProps('onSetStep'), 1500);
+      // The combat window opens from the party window (any member, benched too).
+      const gb = $('[data-guia=botao-grupo]'); click(gb && (gb.querySelector('button') || gb));
+      const pw = await waitFor(() => firstProps('onOpenRotacao'), 1500);
+      if (pw) pw.onOpenRotacao(m.id);
+      else { await closeModals(); await selectMember(m.id); const ab = firstProps('onAbrirRotacao'); if (ab) ab.onAbrirRotacao(); }
+      let w = await waitFor(() => firstProps('onSetSupportSlot') || firstProps('onSetStep'), 1500);
       if (!w) { log('skills: combat window did not open'); await closeModals(); return; }
       if (w.aba && w.aba !== 'cacada' && w.onAbaChange) { w.onAbaChange('cacada'); await sleep(250); }
       const jb = w.job || {}; const basic = (jb.skills || []).find((k) => (k.kind === 'damage' || k.kind === 'damage_aoe') && k.maxLevel === undefined && !(k.spCost > 0));
       mem.basicSkill = mem.basicSkill || {}; if (basic && mem.basicSkill[m.jobId] !== basic.id) { mem.basicSkill[m.jobId] = basic.id; saveMem(); }
       const me = () => party().members.find((x) => x.id === m.id) || m;
-      const W = () => firstProps('onSetStep') || w;
+      const W = () => firstProps('onSetSupportSlot') || firstProps('onSetStep') || w;
       const done = [];
       if (d.want && d.why.some((x) => x === 'rotation' || x === 'mode')) {
         if (me().loadout.rotationMode === 'cycle') { W().onSetMode('priority'); await sleep(150); }
