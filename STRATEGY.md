@@ -9,7 +9,7 @@ If the game updates, numbers may drift.
 2. Open https://raw.githubusercontent.com/ItsMePriddy/norvane-autoplayer/main/norvane-loader.user.js and click **Install**. This loader pulls the latest autoplayer from GitHub on every reload, so updates need no copy-pasting.
 3. Reload the game tab. A panel appears bottom-right. Drag its header to move it; `_` shrinks it to one status line.
 
-## The panel (v1.3)
+## The panel (v1.4)
 
 | Tab | What it shows |
 |---|---|
@@ -67,31 +67,66 @@ Script logic: eligible = unlocked, ≤ party avg level + 3, and gear not more th
 | Storm | Windy Peak 81 arcane/ranger E · **Dragon's Nest 84 guardian/devout E** · Lighthalzen Scrapyard 85 merchant/shade L |
 | Zenith | Turtle Island 89 / Floating Nest 90 ranger/devout L · Fortress of the Ancients 92 merchant/arcane E · Blood Garden 94 shade/guardian E · Amatsu Dungeon / Glast Heim Prison 97 shade/guardian L |
 
-Bold = maps that serve two lines of the long-term party below (guardian, devout, arcane).
+Map lines of the v1.4 party: guardian (Crusader), devout (Priest), ranger (Hunters), arcane (Wizard), merchant (Blacksmith).
 
-## The long-term party (v1.3 plan)
+## The long-term party (v1.4 plan: measured)
 
-Chosen from the game's numbers alone, not from whoever you have now. **Plan order = field priority**: with N field slots, slots 1..N hunt.
+**Plan order = field priority**: with N field slots, slots 1..N hunt.
 
-1. **Swordsman → Crusader → Paladin** (`swordsman_vit` → `crusader_b` → `paladin`). VIT tank: Provoke, Auto Guard, Grand Cross. Puller.
-2. **Acolyte → Priest → High Priest** (`acolyte_suporte` → `priest_b` → `high_priest`). Heal, Kyrie, Magnificat, Gloria, Blessing, Increase AGI, Resurrection.
-3–6. **Mage → Wizard → High Wizard** ×4 (`mage_firewall` → `wizard_b` → `high_wizard`). Storm Gust first in the rotation, then Lord of Vermilion, Jupitel, Meteor; High Wizard adds Gravitation.
+1. **Swordsman → Crusader → Paladin** (`swordsman_vit` → `crusader_b` → `paladin`). Tank.
+2. **Acolyte → Priest → High Priest** (`acolyte_suporte` → `priest_b` → `high_priest`). Heals and buffs.
+3. **Archer → Hunter → Sniper** (`archer_double` → `hunter_alt` → `sniper`). Main damage.
+4. **Archer → Hunter → Sniper** (same). Main damage.
+5. **Mage → Wizard → High Wizard** (`mage_firewall` → `wizard_b` → `high_wizard`). Area damage, once a 5th slot opens.
+6. **Merchant → Blacksmith → Whitesmith** (`merchant_economia` → `blacksmith_alt` → `whitesmith`). Zeny and drops, once a 6th slot opens.
 
-Why (decoded):
-* **Storm Gust covers 9× the area of any other AoE.** The game gives Storm Gust radius 4.5 and Meteor Storm 3.5. Every other area skill (Bowling Bash, Arrow Shower, Magnus Exorcismus, Lord of Vermilion, Grand Cross) uses the default radius 1.5. Storm Gust also freezes what it hits.
-* **Puller mode** stacks a pack on the tank. Four Storm Gusts clear the whole pack, so kills per minute (exp, zeny, drops, Codex materials) scale with pack size.
-* **Talents:** the Caster star gives +0.5% damage per caster per level. With 4 casters each level is worth 2%, the best value on every page.
-* **Gear costs nothing extra.** Each kill has a fixed chance to drop a set piece, and it goes to a line present in the party. Stacking one class line doesn't lower the total drop rate. Lines: guardian, devout, arcane. Maps serving two of them: Mandragora Field 15, Smokie Grove 26, Marin Glacier 37, Goblin Camp 48, Drowned Grotto 61, **Dragon's Nest 84 (EXP)**.
-* **What was dropped:** a Knight (Bowling Bash, radius 1.5) and Hunters (mostly single target). Wizards' Jupitel covers single-target fights such as map bosses.
+Hunting mode: **Together** (`junto`).
+
+**Why: measured on your save** (Thief Bug Nest, 4 slots, about 2.3 min each run):
+
+| Field | Mode | Kills/min | Damage/min per character |
+|---|---|---|---|
+| Swordsman 27, Mage 30, Mage 24, Acolyte 21 | Together | 76 | Mages 7.9k / 4.8k, Swordsman 31.5k |
+| Swordsman 27, Archer 33, Archer 27, Acolyte 21 | Together | **123** | Archers 22.8k / 21.0k |
+| same archers | Puller | 105 | Archers 14.4k / 12.8k |
+
+Archers kill 61% faster than mages at these levels. Together beats Puller by about 15% for this party.
+
+**Discord (#class-balance, Dec 2026):**
+* Basic-attack builds lead.
+* Sniper is rated an A/S-tier farmer. Assassin Cross is strongest for bosses and the Tower, weaker for farming.
+* High Wizard is good only for map clearing.
+* One posted farm party: Trapper Sniper + AoE High Wizard + Whitesmith. Paladin + Priest + damage is the standard core.
+* Patch 1.1.12 (Dec 5) tried to bring every damage build close to the strongest. The measurements above are from after that patch.
+
+**Correction to the v1.3 notes:** the "Storm Gust radius 4.5 vs 1.5 for everything else" figure only applies to card autocasts. Normal casts use each skill's splash area: Lord of Vermilion 6, Storm Gust 4, Meteor 3, Fire Ball / Thunderstorm / Heaven's Drive / Magnum Break / Grand Cross 2.
 
 What the script does to your roster (features `lineup`, `create`, `builds`):
-1. Matches your characters to plan slots by class, highest level first. A character already on a plan class counts; leftovers are "outside the plan".
-2. Creates the missing plan characters one at a time, straight into the field. If the roster is full (3 × field slots), the panel says so; it **never deletes** a character.
-3. Fills the field in plan order. When a plan character needs a seat, it benches characters outside the plan first (lowest level first).
-4. Puts every plan character on the plan's build. A build sets stats, skills and the skill rotation. Build changes are free up to Lv 20 and once after that, then cost Lv × 1,500 zeny (75k at Lv 50). It never spends below the zeny reserve.
-5. Sets the Crusader as puller.
+1. Matches characters to plan slots by class, highest level first.
+2. Creates missing plan characters, one at a time. It never deletes a character.
+3. Fills the field in plan order and benches characters outside the plan when a plan character needs the seat.
+4. Moves plan characters to the plan build. Free up to Lv 20 and once after that, then Lv × 1,500 zeny, never below the zeny reserve.
 
-New characters start at Lv 1 and catch up through leader mode on maps near their level (see below). The mercenary heals until the Priest learns Heal.
+## Skill settings for mobbing (feature `skills`, v1.4)
+
+Decoded from the combat engine:
+* Rotations run in **priority** mode: on each cast, the first entry whose conditions pass is used.
+* **minTargets N** means the skill is only cast when N+ monsters stand within 2 cells of the target (or of the caster, for skills centred on the caster).
+* Single-target fillers skip a monster the basic attack kills anyway, which saves SP.
+
+What the script sets (only learned skills, in this order):
+* **Mage:** Thunderstorm 2+ › Fire Ball 2+ › one Bolt (element picked automatically).
+* **Wizard:** Gravitation 3+ › Storm Gust 2+ › Lord of Vermilion 3+ › Meteor 3+ › Heaven's Drive 2+ › Thunderstorm 2+ › Napalm Vulcan › Bolt › Jupitel (max 5 entries).
+* **Crusader:** Grand Cross 2+ › Holy Cross › Bash.
+* **Archers, Hunters and Swordsmen keep the game's own build rotation.** That's the rotation measured above.
+* **Support slots kept:**
+  * Fire Wall + Energy Coat (Mage)
+  * Fire Wall + Quagmire + Energy Coat (Wizard)
+  * Provoke + Auto Guard + Endure (tank)
+  * Heal, Kyrie, Magnificat, Suffragium, Gloria, Impositio, Blessing, Increase AGI, Resurrection (Priest)
+* **Fire Wall** goes up by itself when a monster walks at the caster (1–7 cells away), so it only needs to be in a slot.
+
+The Plan tab shows each character's rotation and whether it matches.
 
 **Correction to v1.0's claim:** I said doubling a class line makes sets finish twice as fast. The code says otherwise: each kill on a map has a fixed 3.2% chance (1.6% × the map's 2 lines) to drop a set piece, and the piece goes to a line someone in the party has. Two characters on one line *share* those drops. What matters is that the party has at least one of the map's two lines; the map picker already does this.
 
@@ -156,6 +191,8 @@ Alternatives: swap slot 5 to **Merchant → Blacksmith** if you want more drops 
 * Offline map: pick an EXP map in Hunt › Offline (offline gives 90% exp/zeny, no cards/coins).
 
 ## Tested
+
+v1.4 (a real save, in the app's browser pane): plan v5 matched the existing Swordsman to the tank slot, the Acolyte to Priest, both Archers to the Hunter slots, the Mage 30 to Wizard and the Merchant to Blacksmith. The field stayed tank + Acolyte + 2 Archers, hunting mode went to Together, and the Mage's rotation became Fire Ball 2+ › Fire Bolt (Thunderstorm not learned yet), set through the combat window opened from the party window. Characters outside the plan stay on the bench.
 
 v1.2 (same throwaway save, headless): on load the old plan was replaced and the 2 existing characters were matched to the Priest and Crusader slots. The script then created Brena and Corvin for the two Archer slots; both went to the field and started the Archer trial. Codex: 2,000+ materials handed in, 4 tier-1s completed (the game's own header showed "4 tiers +2% exp"), 4 tier-2s opened at 120k each, and the window closed afterwards. Talents: 10 levels bought in value order (HP → path → ATK ×5 → Physical star). Mercenary: with Heal removed from the field she was hired for 8 h (124k) and her timer ran; with a healer present she was left alone. Catch-up chose Windy Hill (archer-line EXP map) for a Lv 4 archer. Not reached in testing: talent pages II–IV, Codex tiers 3–5, equipment-Codex hand-ins (they wait 5 min after a piece drops).
 
