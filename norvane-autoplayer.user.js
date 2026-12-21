@@ -1,0 +1,1585 @@
+// ==UserScript==
+// @name         Norvane Idle Autoplayer
+// @namespace    norvane-autoplayer
+// @version      1.2.1
+// @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
+// @match        https://ro-idle.pages.dev/*
+// @grant        none
+// @run-at       document-idle
+// @noframes
+// @updateURL    https://raw.githubusercontent.com/ItsMePriddy/norvane-autoplayer/main/norvane-autoplayer.user.js
+// @downloadURL  https://raw.githubusercontent.com/ItsMePriddy/norvane-autoplayer/main/norvane-autoplayer.user.js
+// ==/UserScript==
+
+/*
+ * How it works
+ *  - Reads the live game state straight from React (the game keeps it in a ref).
+ *  - Acts through the game's OWN handlers (the same functions its buttons call),
+ *    found on mounted React components by prop name. When a handler only exists
+ *    inside a window, the script opens that window, calls it, and closes it.
+ *  - Nothing is written to the save directly; every change goes through the game.
+ *
+ * Panel: bottom-right (drag the header to move). Tabs: Overview (now / up next / milestones),
+ *  Party (levels, exp/h, ETAs, gear), Maps (every map's status), Plan, Log, Settings.
+ * Console: window.NVA exposes state(), decideRoom(), forecast(), config, log.
+ */
+(function () {
+  'use strict';
+  const VERSION = '1.2.1';
+  const LS_KEY = 'nva.config.v1';
+  const LS_MEM = 'nva.memory.v1';
+
+  // ---------------------------------------------------------------- data ---
+  // [roomId, recommendedLevel, setFamily, classLinesThatGetGear, isExpMap]
+  // Fallback only: live data from the game replaces it when the Hunt window is opened.
+  const ROOMS_STATIC = [
+    ['room_poring', 1, 'jellopy', 'novice,guardian,arcane,ranger,devout,merchant,shade', 1],
+    ['room_lunatic', 3, 'field', 'devout,merchant', 0],
+    ['room_fabre', 6, 'field', 'shade,guardian', 1],
+    ['room_campos_geffen', 9, 'field', 'shade,guardian', 0],
+    ['room_hornet', 11, 'field', 'ranger,arcane', 1],
+    ['room_picky', 12, 'field', 'merchant,guardian', 0],
+    ['room_roda', 15, 'field', 'arcane,devout', 1],
+    ['room_wormtail', 17, 'field', 'ranger,shade', 0],
+    ['room_esgoto', 19, 'field', 'ranger,shade', 0],
+    ['room_thiefbug', 21, 'hollow', 'shade,ranger', 1],
+    ['room_cripta_payon', 23, 'hollow', 'shade,ranger', 0],
+    ['room_smokie', 26, 'hollow', 'arcane,guardian', 0],
+    ['room_poporing', 28, 'hollow', 'devout,merchant', 1],
+    ['room_formigueiro', 31, 'hollow', 'guardian,ranger', 0],
+    ['room_marin', 37, 'hollow', 'arcane,devout', 1],
+    ['room_brinquedos', 39, 'hollow', 'merchant,shade', 0],
+    ['room_campos_orcs', 44, 'ember', 'ranger,merchant', 0],
+    ['room_planicie_lobos', 45, 'ember', 'ranger,merchant', 0],
+    ['room_steel', 48, 'ember', 'ranger,merchant', 1],
+    ['room_goblin', 48, 'ember', 'guardian,arcane', 0],
+    ['room_masmorra_orcs', 52, 'ember', 'devout,shade', 0],
+    ['room_mummy', 55, 'ember', 'devout,shade', 0],
+    ['room_piramide_funda', 58, 'ember', 'devout,shade', 0],
+    ['room_margem_rio', 58, 'ember', 'devout,shade', 0],
+    ['room_ghoul', 61, 'shadow', 'guardian,devout', 1],
+    ['room_dustiness', 62, 'shadow', 'ranger,shade', 0],
+    ['room_mjolnir', 67, 'shadow', 'arcane,merchant', 0],
+    ['room_dokebi', 68, 'shadow', 'arcane,merchant', 0],
+    ['room_requiem', 73, 'ruin', 'devout,shade', 1],
+    ['room_campos_juno', 76, 'ruin', 'merchant,guardian', 0],
+    ['room_rideword', 78, 'ruin', 'merchant,guardian', 0],
+    ['room_esfinge', 79, 'ruin', 'ranger,arcane', 0],
+    ['room_harpy', 81, 'storm', 'arcane,ranger', 1],
+    ['room_dragon', 84, 'storm', 'guardian,devout', 1],
+    ['room_metaling', 85, 'storm', 'merchant,shade', 0],
+    ['room_ilha_tartaruga', 89, 'zenith', 'ranger,devout', 0],
+    ['room_novus', 90, 'zenith', 'ranger,devout', 0],
+    ['room_solider', 92, 'zenith', 'merchant,arcane', 1],
+    ['room_butterfly', 94, 'zenith', 'shade,guardian', 1],
+    ['room_amatsu', 97, 'zenith', 'shade,guardian', 0],
+    ['room_prisao_gh', 97, 'zenith', 'shade,guardian', 0],
+  ];
+  // Gear families in tier order. Recommended power of a map = 100 * (tier + 1) + 30.
+  const FAMILIES = ['jellopy', 'field', 'hollow', 'ember', 'shadow', 'ruin', 'storm', 'zenith'];
+  const recPower = (fam) => 100 * (FAMILIES.indexOf(fam) + 1) + 30;
+
+  // Which gear line each job wears (map sets drop per line).
+  const LINE_OF = {
+    novice: 'novice',
+    swordsman: 'guardian', knight: 'guardian', crusader: 'guardian',
+    mage: 'arcane', wizard: 'arcane', sage: 'arcane',
+    archer: 'ranger', hunter: 'ranger', bard: 'ranger', dancer: 'ranger',
+    acolyte: 'devout', priest: 'devout', monk: 'devout',
+    merchant: 'merchant', blacksmith: 'merchant', alchemist: 'merchant',
+    thief: 'shade', assassin: 'shade', rogue: 'shade',
+  };
+  const FIRST_JOBS = ['swordsman', 'mage', 'archer', 'acolyte', 'merchant', 'thief'];
+
+  // English map names (the game's own translation).
+  const ROOM_NAMES = {
+    room_poring: 'Training Grounds', room_lunatic: 'Lunatic Fields', room_fabre: 'Fabre Nest', room_campos_geffen: 'Geffen Fields',
+    room_hornet: 'Windy Hill', room_picky: 'Picky Desert', room_roda: 'Mandragora Field', room_wormtail: 'Wormtail Plains',
+    room_esgoto: 'Prontera Sewers', room_thiefbug: 'Thief Bug Nest', room_cripta_payon: 'Payon Crypt', room_smokie: 'Smokie Grove',
+    room_poporing: 'Poporing Swamp', room_formigueiro: 'Ant Hell', room_marin: 'Marin Glacier', room_brinquedos: 'Toy Factory',
+    room_campos_orcs: 'Orc Fields', room_planicie_lobos: 'Wolf Plains', room_steel: 'Steel Hive', room_goblin: 'Goblin Camp',
+    room_masmorra_orcs: 'Orc Dungeon', room_mummy: 'Morroc Ruins', room_piramide_funda: 'Deep Pyramid', room_margem_rio: 'Riverbank',
+    room_ghoul: 'Drowned Grotto', room_dustiness: 'Dark Forest', room_mjolnir: 'Mjolnir Mountains', room_dokebi: 'Kunlun Cave',
+    room_requiem: 'Forgotten Temple', room_campos_juno: 'Juno Fields', room_rideword: 'Clock Tower', room_esfinge: 'Osiris Chamber',
+    room_harpy: 'Windy Peak', room_dragon: "Dragon's Nest", room_metaling: 'Lighthalzen Scrapyard', room_ilha_tartaruga: 'Turtle Island',
+    room_novus: 'Floating Nest', room_solider: 'Fortress of the Ancients', room_butterfly: 'Blood Garden', room_amatsu: 'Amatsu Dungeon',
+    room_prisao_gh: 'Glast Heim Prison',
+  };
+  const roomName = (id) => ROOM_NAMES[id] || (id ? String(id).replace(/^room_/, '') : 'town');
+  const LINE_LABEL = { guardian: 'Swordsman', arcane: 'Mage', ranger: 'Archer', devout: 'Acolyte', merchant: 'Merchant', shade: 'Thief', novice: 'Novice' };
+  const title = (s) => (s ? String(s).replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : '');
+
+  // Exp needed per level (index = level - 1), copied from the game's tables. Last entry = max level.
+  const EXP_BASE = [548,894,1486,2173,3152,3732,4112,4441,4866,5337,5804,5883,6106,6424,7026,7624,7981,8336,8689,9134,9670,10296,11012,12095,12986,13872,14753,15628,16498,17362,18221,19074,19923,20947,21604,23334,24606,25871,26682,27932,29175,29969,31636,32856,33194,34836,36468,38523,40565,42165,43754,45334,46903,48463,50013,51976,53084,54605,56116,57618,58277,60593,63721,66005,69097,72171,74407,77445,89404,103722,113105,124848,130898,136110,143684,149620,154725,158216,175461,194586,215795,239316,265401,294329,326410,361988,401444,445201,493727,547543,607225,673412,746813,828215,918490,1018605,1129632,1252761,9999999];
+  const EXP_TRANS = [658,1073,1783,2608,3782,4478,4935,5330,5839,6404,6965,7060,7328,7708,8431,9149,9578,10004,10427,11874,12571,13385,14315,15724,17124,18034,19179,20316,21447,22571,23687,24797,25900,27231,28085,30334,31988,33632,34687,39106,40845,41956,44291,45998,46472,48771,51056,53933,56792,59031,61256,63467,65665,67848,70018,72766,74317,76447,78562,86427,87416,90889,95582,99008,103646,108256,111611,116167,134106,155583,169658,187272,196347,204165,215526,224430,232088,237325,257972,280415,304811,331329,360154,391487,425546,462568,502811,546555,594105,645792,701975,763046,829431,901591,980029,1065291,1157971,1258714,9999999];
+  const JOB_EXP = {
+    novice: [10,18,28,40,91,151,205,268,340,999],
+    first: [60,130,260,460,780,1060,1300,1560,1910,2290,2680,2990,3340,3740,4360,4970,5530,6120,6700,8090,8920,9970,11080,12690,14440,15850,17400,19220,21060,22870,24910,26840,29080,31320,33300,37110,40500,43570,46180,53510,57200,60310,65690,70090,72130,77540,83320,90120,97180,99999],
+    second: [2500,4200,7000,10300,15900,18900,20900,22600,24900,28800,31500,32000,33300,35100,40500,44100,46300,48500,50700,56000,59400,63500,68100,75000,85700,90500,96600,102600,108600,119700,126000,132300,138600,146100,157500,170600,180400,190300,196800,214900,225200,232000,245700,255900,279300,294000,308700,327000,345400,999999],
+    novice_high: [11,20,31,44,100,166,226,295,374,999],
+    first_high: [100,200,350,550,800,1100,1450,1850,2300,2800,3350,3950,4600,5300,6050,6850,7700,8600,9550,10550,11600,12700,13850,15050,16300,17600,18950,20350,21800,23300,24850,26450,28100,29800,31550,33350,35200,37100,39050,41050,43100,45200,47350,49550,51800,54100,56450,58850,61300,99999],
+    trans: [1354,1624,1949,2339,2807,3368,4042,4850,5820,6984,8381,10057,12069,14483,17379,20855,25026,30031,36037,43245,51894,55163,58638,62333,66260,70434,74871,79588,84602,89932,95598,101620,108023,114828,122062,129752,137926,146616,155853,165671,176109,187203,198997,211534,224861,239027,254086,270093,287109,305197,324424,344863,366589,389684,414234,440331,468072,497561,528907,562228,597649,635300,675324,717870,763096,811171,862274,916598,974343,999999],
+  };
+  const MAX_BASE = 99;
+  // Rebirth class of each job (the game switches to these exp tables after rebirth).
+  const REBIRTH = { novice: 'novice_high', swordsman: 'swordsman_high', mage: 'mage_high', archer: 'archer_high', acolyte: 'acolyte_high', merchant: 'merchant_high', thief: 'thief_high', knight: 'lord_knight', wizard: 'high_wizard', hunter: 'sniper', priest: 'high_priest', blacksmith: 'whitesmith', assassin: 'assassin_cross', crusader: 'paladin', sage: 'professor', bard: 'clown', dancer: 'gypsy', monk: 'champion', alchemist: 'creator', rogue: 'stalker' };
+  // Party slot prices (slot number -> zeny). Some saves open slots through NPC requests instead.
+  const SLOT_COST = { 2: 1e5, 3: 6e5, 4: 25e5, 5: 5e6, 6: 8e6 };
+
+  // Recommended party, in the order missing characters are created and join the field.
+  // Built around two archers: hunters bring single-target damage; the party adds a healer,
+  // a tank/puller and two AoE casters. The mercenary covers healing until the priest is ready.
+  const PLAN_VERSION = 2;
+  const DEFAULT_PLAN = [
+    { first: 'archer', second: 'hunter', b1: 'archer_area', b2: 'hunter_alt', bT: 'sniper', role: 'falcon / AoE DPS' },
+    { first: 'archer', second: 'hunter', b1: 'archer_double', b2: 'hunter_b', bT: 'sniper', role: 'single-target DPS' },
+    { first: 'acolyte', second: 'priest', b1: 'acolyte_suporte', b2: 'priest_b', bT: 'high_priest', role: 'healer' },
+    { first: 'swordsman', second: 'crusader', b1: 'swordsman_vit', b2: 'crusader_b', bT: 'paladin', role: 'tank / puller' },
+    { first: 'mage', second: 'wizard', b1: 'mage_firewall', b2: 'wizard_b', bT: 'high_wizard', role: 'AoE' },
+    { first: 'mage', second: 'wizard', b1: 'mage_elemental', b2: 'wizard_b', bT: 'high_wizard', role: 'AoE' },
+  ];
+
+  const DEFAULTS = {
+    enabled: true,
+    tickMs: 4000,
+    features: {
+      popups: true,      // NPC dialogs, tutorial "got it", summaries
+      quests: true,      // start/claim quests, turn in trials, dailies, requests
+      jobs: true,        // job change at Job 10, second class at Job 50, rebirth trial at 99/50
+      builds: true,      // pick builds per plan (the build then spends stat/skill points)
+      equip: true,       // "equip best" for each character
+      sell: true,        // sell surplus gear up to your auto-sell rarity
+      collect: true,     // collect storage (boss drops) and patch gifts
+      map: true,         // pick and switch hunting maps
+      create: true,      // create the plan's missing characters and move bench characters into free field slots
+      leader: true,      // a character far behind leads (65% exp) and the party hunts its best leveling map
+      huntMode: true,    // set party hunting mode
+      mercenary: true,   // hire the mercenary healer when the party needs her
+      talents: true,     // buy talent levels (best value per zeny first)
+      codex: true,       // turn in Codex materials/gear and open paid Codex tiers
+    },
+    plan: DEFAULT_PLAN,
+    planVersion: PLAN_VERSION,
+    zenyReserve: 50000,     // talents, Codex tiers and the mercenary never spend below this
+    mercMaxShare: 0.10,     // hire "just in case" only when she costs under this share of net zeny/h
+    huntMode: 'puxar',      // 'espalhado' (spread) | 'junto' (together) | 'puxar' (puller)
+    mapMode: 'auto',        // 'auto' | 'exp' | 'gear' | 'manual'
+    manualRoom: '',
+    levelAbove: 3,          // allow maps up to this many levels above the party average
+    minStayMin: 4,          // minutes before switching to another (non-urgent) map
+    fullSetPieces: 8,       // a character counts as geared when it wears this many pieces (of 10)
+    catchUpGap: 15,         // level gap that triggers leader (65% exp) catch-up
+    rateWindowMin: 20,      // rates (exp/h, zeny/h) are measured over this many recent minutes
+    ui: { tab: 'overview', min: false, x: null, y: null },
+  };
+
+  // ------------------------------------------------------------- storage ---
+  const loadJSON = (k, d) => { try { return Object.assign(structuredClone(d), JSON.parse(localStorage.getItem(k) || '{}')); } catch { return structuredClone(d); } };
+  const cfg = loadJSON(LS_KEY, DEFAULTS);
+  cfg.features = Object.assign({}, DEFAULTS.features, cfg.features);
+  cfg.ui = Object.assign({}, DEFAULTS.ui, cfg.ui);
+  const saveCfg = () => localStorage.setItem(LS_KEY, JSON.stringify(cfg));
+  const mem = loadJSON(LS_MEM, { planOf: {}, banned: {}, buildTried: {} });
+  const saveMem = () => localStorage.setItem(LS_MEM, JSON.stringify(mem));
+  // A saved plan from an older version is replaced by the new default, and slot assignments are redone.
+  const storedPlanVersion = (() => { try { return JSON.parse(localStorage.getItem(LS_KEY) || '{}').planVersion; } catch { return undefined; } })();
+  if (storedPlanVersion !== PLAN_VERSION) { cfg.plan = structuredClone(DEFAULT_PLAN); cfg.planVersion = PLAN_VERSION; mem.planOf = {}; saveCfg(); saveMem(); }
+
+  // ----------------------------------------------------------------- log ---
+  const logLines = [];
+  const log = (...a) => {
+    const text = a.join(' ');
+    const line = new Date().toLocaleTimeString() + ' ' + text;
+    logLines.unshift(line); logLines.length = Math.min(logLines.length, 150);
+    lastAction = { t: Date.now(), text };
+    console.log('[NVA]', ...a);
+    ui.render();
+  };
+  let status = 'starting';
+  let lastAction = null;          // last thing the script did (shown as "Last action")
+  let doing = 'starting';         // what the current tick is working on
+
+  // ------------------------------------------------------------ react io ---
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  function fibers() {
+    const root = document.getElementById('root');
+    if (!root) return [];
+    const key = Object.keys(root).find((k) => k.startsWith('__reactContainer'));
+    if (!key) return [];
+    // The container keeps the first HostRoot fiber; its stateNode.current is the live tree.
+    const host = root[key];
+    const cur = (host && host.stateNode && host.stateNode.current) || host;
+    const out = []; const stack = [cur];
+    while (stack.length) {
+      const f = stack.pop(); if (!f) continue; out.push(f);
+      if (f.sibling) stack.push(f.sibling);
+      if (f.child) stack.push(f.child);
+    }
+    return out;
+  }
+  let mainFiber = null, stateRef = null;
+  function findMain() {
+    for (const f of fibers()) {
+      let h = f.memoizedState, i = 0;
+      while (h && typeof h === 'object' && 'next' in h && i < 800) {
+        const s = h.memoizedState;
+        if (s && typeof s === 'object' && s.current && s.current.party && s.current.progress) { mainFiber = f; stateRef = s; return true; }
+        h = h.next; i++;
+      }
+    }
+    return false;
+  }
+  function S() { if (!stateRef || !stateRef.current) findMain(); return stateRef && stateRef.current; }
+  // The game's top-level phase: 'town' | 'playing' | ... (first useState of the main component)
+  function phase() {
+    findMain(); // re-find each call so we read the committed (current) fiber
+    const h = mainFiber && mainFiber.memoizedState;
+    return h && typeof h.memoizedState === 'string' ? h.memoizedState : null;
+  }
+  // All mounted component props that expose a function called `name`.
+  function propsWith(name, pred) {
+    const res = [];
+    for (const f of fibers()) {
+      const p = f.memoizedProps;
+      if (p && typeof p === 'object' && typeof f.type !== 'string' && typeof p[name] === 'function' && (!pred || pred(p))) res.push(p);
+    }
+    return res;
+  }
+  const firstProps = (name, pred) => propsWith(name, pred)[0];
+  function harvest(key) {
+    for (const f of fibers()) { const p = f.memoizedProps; if (p && typeof p === 'object' && p[key] && typeof p[key] === 'object') return p[key]; }
+    return null;
+  }
+
+  // ------------------------------------------------------------- dom io ----
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+  const visible = (el) => !!el && el.offsetParent !== null;
+  const click = (el) => { if (el && !el.disabled) { el.click(); return true; } return false; };
+  const anyModalOpen = () => !!$('.modal-backdrop');
+  const escape = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  // Escape closes most windows; the Codex needs its ✕ button, talents a click on the backdrop.
+  async function closeModals(max = 5) {
+    for (let i = 0; i < max && anyModalOpen(); i++) {
+      const bds = $$('.modal-backdrop'); const bd = bds[bds.length - 1];
+      const x = bd && $$('button', bd).find((b) => /^[✕×x]$/i.test(b.textContent.trim()) || /close|fechar/i.test(b.getAttribute('aria-label') || ''));
+      if (i === 0) escape();
+      else if (x && i % 2 === 1) x.click();
+      else if (bd) bd.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await sleep(250);
+    }
+  }
+  async function waitFor(fn, ms = 2500) { const t = Date.now(); while (Date.now() - t < ms) { const v = fn(); if (v) return v; await sleep(120); } return null; }
+  const btnByText = (re, root = document) => $$('button', root).find((b) => visible(b) && re.test(b.textContent.trim()));
+
+  // Pause UI-driving tasks while the player is clicking around.
+  let lastUserInput = 0;
+  ['mousedown', 'keydown', 'wheel', 'touchstart'].forEach((ev) =>
+    window.addEventListener(ev, (e) => { if (e.isTrusted && !(e.target && e.target.closest && e.target.closest('#nva-panel'))) lastUserInput = Date.now(); }, true));
+  const userBusy = () => Date.now() - lastUserInput < 20000;
+
+  // ------------------------------------------------------- game helpers ----
+  const party = () => S().party;
+  const fieldMembers = () => {
+    const p = party();
+    const list = p.huntIds ? p.members.filter((m) => p.huntIds.includes(m.id)) : p.members;
+    return list.slice(0, Math.max(1, p.slots));
+  };
+  const lineOf = (m) => LINE_OF[m.jobId] || 'novice';
+  const partyPower = () => { const el = $('.jg-poder'); const n = el && parseInt(el.textContent.replace(/\D/g, ''), 10); return Number.isFinite(n) ? n : 0; };
+  let roomsLive = null; // harvested from the Hunt window
+  function roomTable() {
+    if (roomsLive) {
+      return Object.values(roomsLive).filter((r) => r && r.setTematico && r.mobIds).map((r) => ({
+        id: r.id, lv: r.recommendedLevel || 1, fam: r.setTematico.familia,
+        lines: Object.keys(r.setTematico.porLinhagem || {}).filter((k) => r.setTematico.porLinhagem[k]),
+        exp: !!r.expMultiplier, name: r.name,
+      }));
+    }
+    return ROOMS_STATIC.map(([id, lv, fam, lines, exp]) => ({ id, lv, fam, lines: lines.split(','), exp: !!exp, name: id }));
+  }
+  // Set pieces a member wears of family index >= famIdx.
+  function setPieces(m, famIdx) {
+    let n = 0;
+    for (const inst of m.equipmentInventory || []) {
+      if (!Object.values(m.equipped || {}).includes(inst.instanceId)) continue;
+      const mm = /^set_([a-z]+)_/.exec(inst.itemId || '');
+      if (mm && FAMILIES.indexOf(mm[1]) >= famIdx) n++;
+    }
+    return n;
+  }
+  function planFor(m) {
+    if (mem.planOf[m.id] !== undefined) return cfg.plan[mem.planOf[m.id]] || null;
+    // Assign: match an existing class to an unused plan slot, else first unused slot.
+    const used = new Set(Object.values(mem.planOf));
+    const fj = firstJobOf(m.jobId);
+    let idx = cfg.plan.findIndex((p, i) => !used.has(i) && m.jobId !== 'novice' && (p.first === fj || p.second === m.jobId));
+    if (idx < 0 && m.jobId === 'novice') idx = cfg.plan.findIndex((p, i) => !used.has(i));
+    if (idx < 0) return null; // character outside the plan: left as the player set it up
+    mem.planOf[m.id] = idx; saveMem();
+    return cfg.plan[idx];
+  }
+  const SECOND_TO_FIRST = { knight: 'swordsman', crusader: 'swordsman', wizard: 'mage', sage: 'mage', hunter: 'archer', bard: 'archer', dancer: 'archer', priest: 'acolyte', monk: 'acolyte', blacksmith: 'merchant', alchemist: 'merchant', assassin: 'thief', rogue: 'thief' };
+  const firstJobOf = (j) => SECOND_TO_FIRST[j] || j;
+  const isSecond = (j) => !!SECOND_TO_FIRST[j];
+
+  // Open a character's class window through its party card (same as clicking the hat/star/phoenix).
+  async function openClassWindow(m) {
+    // Party panel passes the handler that takes a member id; per-character cards pass a bound one.
+    const byParty = firstProps('onAbrirClasse', (pp) => pp.party && !pp.membro && !pp.character);
+    const byCard = firstProps('onAbrirClasse', (pp) => (pp.character || pp.membro || {}).id === m.id);
+    if (byParty) byParty.onAbrirClasse(m.id);
+    else if (byCard) byCard.onAbrirClasse();
+    else return false;
+    return !!(await waitFor(() => anyModalOpen(), 1500));
+  }
+  async function selectMember(id) {
+    const p = firstProps('onSelecionarMembro') || firstProps('onSelectCharacter');
+    if (!p) return false;
+    (p.onSelecionarMembro || p.onSelectCharacter)(id);
+    await sleep(150);
+    return party().activeId === id;
+  }
+
+  // ----------------------------------------------------------- tasks -------
+  const lastRun = {};
+  const due = (name, ms) => { const t = Date.now(); if (t - (lastRun[name] || 0) < ms) return false; lastRun[name] = t; return true; };
+
+  // 1. Popups: NPC dialogs, tutorial "got it", stuck lessons that pause the hunt.
+  let tutorialSeen = 0, modalSeen = 0;
+  async function taskPopups() {
+    for (let i = 0; i < 12; i++) { const b = $('.npc-botao'); if (!b) break; click(b); await sleep(120); }
+    // Promotion / rebirth cinematics: first click skips the animation, second closes it.
+    for (let i = 0; i < 4; i++) { const c = $('.cena-transformacao'); if (!c) break; c.click(); await sleep(450); }
+    // Hunt summary and any window left open while nobody is at the keyboard.
+    if ($('[data-guia=resumo-da-cacada]')) { await closeModals(2); }
+    if (anyModalOpen() && Date.now() - lastUserInput > 60000) {
+      if (!modalSeen) modalSeen = Date.now();
+      if (Date.now() - modalSeen > 20000) { await closeModals(); modalSeen = 0; }
+    } else modalSeen = 0;
+    const got = $('.guia-botao'); if (got && visible(got)) { click(got); await sleep(150); }
+    const skip = $('.guia-pular');
+    if (skip && visible(skip)) {
+      if (!tutorialSeen) tutorialSeen = Date.now();
+      if (Date.now() - tutorialSeen > 45000) { click(skip); tutorialSeen = 0; log('tutorial: skipped a lesson that was blocking'); }
+    } else tutorialSeen = 0;
+  }
+
+  let lastTurnIn = 0;
+  // 2. Quests: tracker buttons (turn in trial / request / daily, claim), then the quest list.
+  async function taskQuests() {
+    for (const b of $$('.missao-no-canto-botao')) {
+      if (!visible(b)) continue;
+      click(b); lastTurnIn = Date.now(); log('quests: ' + b.textContent.trim());
+      // A trial turn-in promotes the character only when its NPC dialog is closed: click through it now.
+      await sleep(400); await taskPopups(); await sleep(300);
+    }
+    if (!due('questWindow', 120000) || anyModalOpen() || userBusy()) return;
+    const open = $('[data-guia=botao-missoes]'); if (!open) return;
+    click(open);
+    if (!(await waitFor(() => anyModalOpen(), 1500))) return;
+    await sleep(300);
+    let n = 0;
+    for (const b of $$('.missao-botao')) { if (visible(b)) { click(b); n++; await sleep(200); } }
+    // NPC requests (unlock forge/tower/slots...): talk to start them when offered
+    for (const b of $$('button')) { const t = b.textContent.trim().toLowerCase(); if (visible(b) && (t === 'falar' || t === 'talk')) { click(b); n++; await sleep(300); await taskPopups(); } }
+    if (n) log('quests: ' + n + ' started/claimed');
+    await closeModals();
+  }
+
+  const key = (m) => m.jobId + (m.renascido ? '+T' : '');
+  // 3. Builds: a character with no build picked gets the plan's build (points then spend themselves).
+  async function taskBuilds() {
+    const p = party();
+    mem.jobSeen = mem.jobSeen || {}; mem.promotedAt = mem.promotedAt || {};
+    for (const m of p.members) {
+      const key = m.jobId + (m.renascido ? '+T' : '');
+      if (mem.jobSeen[m.id] && mem.jobSeen[m.id] !== key) mem.promotedAt[m.id] = Date.now(); // we watched it promote
+      if (mem.jobSeen[m.id] !== key) { mem.jobSeen[m.id] = key; saveMem(); }
+    }
+    for (const m of p.members) {
+      const pl = planFor(m);
+      let want = null;
+      if (m.escolhaDeBuildPendente) want = m.jobId === 'novice' ? 'novice_inicio' : pl && (isSecond(m.jobId) ? (m.renascido && pl.bT) || pl.b2 : pl.b1);
+      else if (m.buildId && pl && Date.now() - (mem.promotedAt[m.id] || 0) < 3600e3) {
+        // Right after a promotion the first build change is free: move from the old-class build to the plan's.
+        const target = isSecond(m.jobId) ? ((m.renascido && pl.bT) || pl.b2) : (m.jobId !== 'novice' ? pl.b1 : null);
+        if (target && m.buildId !== target && (m.buildId === pl.b1 || m.buildId === 'novice_inicio' || m.buildId === pl.b2) && mem.buildTried[m.id + ':' + key(m)] !== target) want = target;
+      }
+      if (!want || anyModalOpen() || userBusy()) continue;
+      mem.buildTried[m.id + ':' + key(m)] = want; saveMem();
+      const prevActive = p.activeId;
+      await selectMember(m.id);
+      click($('[data-guia=botao-status]'));
+      await waitFor(() => firstProps('onSelectBuild'), 1500);
+      const sb = firstProps('onSelectBuild');
+      let ok = false;
+      if (sb) {
+        const all = sb.builds || {};
+        if (!all[want] || (all[want].jobId && all[want].jobId !== m.jobId)) { const alt = Object.values(all).find((b) => b.jobId === m.jobId && (!b.soRenascido || m.renascido)); want = alt ? alt.id : want; }
+        ok = sb.onSelectBuild(want);
+      }
+      log(`build: ${m.name} (${m.jobId}) -> ${want} ${ok ? 'ok' : 'refused (cost or not available)'}`);
+      await closeModals();
+      if (prevActive) await selectMember(prevActive);
+      return; // one per tick
+    }
+  }
+
+  // 4. Jobs: Job 10 novice -> first job trial; Job 50 first class -> second class trial; 99/50 -> rebirth trial.
+  async function taskJobs() {
+    if (anyModalOpen() || userBusy() || $('.npc-fundo') || Date.now() - lastTurnIn < 15000) return;
+    for (const m of party().members) {
+      if (m.prova) continue; // trial running: map picker + turn-in handle it
+      const pl = planFor(m);
+      const novReady = m.jobId === 'novice' && m.jobLevel >= 10;
+      const secReady = FIRST_JOBS.includes(m.jobId) && m.jobLevel >= 50;
+      const rebirthReady = isSecond(m.jobId) && !m.renascido && m.level >= 99 && m.jobLevel >= 50;
+      if (!novReady && !secReady && !rebirthReady) continue;
+      if ((novReady || secReady) && !pl) continue; // character outside the plan: the player decides
+      if (!due('job:' + m.id, 60000)) continue;
+      if (!(await openClassWindow(m))) { log('job: could not open class window for ' + m.name); continue; }
+      await sleep(400);
+      if (novReady) {
+        const job = (pl && pl.first) || 'swordsman';
+        const build = pl && pl.b1;
+        const e = firstProps('onEscolher', (pp) => pp.character && pp.character.id === m.id) || firstProps('onChangeJob');
+        if (e) { (e.onEscolher || e.onChangeJob)(job, build, true); log(`job: ${m.name} starts the ${job} trial`); }
+        else log('job: job list not ready for ' + m.name + ' (skill points unspent?)');
+      } else if (secReady) {
+        const job = (pl && pl.second) || null;
+        const a = firstProps('onAdvance');
+        if (a && job) { a.onAdvance(job); log(`job: ${m.name} starts the ${job} trial`); }
+      } else if (rebirthReady) {
+        const r = firstProps('onComecarProva');
+        if (r) { r.onComecarProva(); log(`job: ${m.name} starts the rebirth trial (needs an MVP level 80+ kill)`); }
+      }
+      await sleep(400); await taskPopups(); await closeModals();
+      return;
+    }
+  }
+
+  // 5. Equip best + sell surplus.
+  async function taskEquip() {
+    if (!due('equip', 90000) || anyModalOpen() || userBusy()) return;
+    const ae = firstProps('onAutoEquip'); if (!ae) return;
+    const p = party(); const prev = p.activeId;
+    for (const m of p.members) { if (await selectMember(m.id)) { firstProps('onAutoEquip').onAutoEquip(); await sleep(120); } }
+    if (prev) await selectMember(prev);
+  }
+  async function taskSell() {
+    if (!due('sell', 180000)) return;
+    const s = firstProps('onSellAteOTeto'); if (s) s.onSellAteOTeto();
+  }
+
+  // 5b. Collect: boss drops / gifts waiting in storage, patch gifts in messages.
+  async function openAndCall(openSel, propName, label) {
+    const btn = $(openSel); if (!btn || btn.disabled || anyModalOpen()) return;
+    click(btn);
+    const p = await waitFor(() => firstProps(propName), 1500);
+    if (p) { const r = p[propName](); log(`collect: ${label}${typeof r === 'number' ? ' (' + r + ')' : ''}`); await sleep(300); await taskPopups(); }
+    await closeModals();
+  }
+  async function taskCollect() {
+    if (anyModalOpen() || userBusy()) return;
+    if (due('storage', 5 * 60000)) await openAndCall('[data-guia=botao-armazem]', 'onColetarTudo', 'storage');
+    if (due('mail', 15 * 60000)) await openAndCall('[data-guia=botao-mensagens]', 'onResgatarTudo', 'gifts');
+  }
+
+  // 6. Party: create characters in free slots, leader catch-up, hunting mode.
+  async function openPartyWindow() {
+    if (anyModalOpen()) return false;
+    click($('[data-guia=botao-grupo]'));
+    return !!(await waitFor(() => firstProps('onSetModoDeCacada'), 1500));
+  }
+  // Roster size the game allows: 3 per field slot (max 18), 1 while there is a single slot.
+  const rosterCap = (p) => (p.slots <= 1 ? 1 : Math.min(18, p.slots * 3));
+  // Plan slots with the character filling each (m null = still missing).
+  function planSlots() {
+    const p = party();
+    for (const m of p.members) planFor(m);
+    const by = {};
+    for (const m of p.members) { const i = mem.planOf[m.id]; if (i !== undefined && !by[i]) by[i] = m; }
+    return cfg.plan.map((pl, i) => ({ i, pl, m: by[i] || null }));
+  }
+  // What the party task would change right now (also shown in the panel's "Up next").
+  function partyWants() {
+    const p = party();
+    const field = fieldMembers();
+    const inField = new Set(field.map((m) => m.id));
+    const slots = planSlots();
+    const missing = slots.filter((s) => !s.m);
+    const freeField = field.length < p.slots;
+    // Bench characters get no exp: a plan character on the bench takes a free field slot first.
+    const benched = slots.filter((s) => s.m && !inField.has(s.m.id)).map((s) => s.m);
+    const wantField = cfg.features.create && freeField && benched.length ? benched[0] : null;
+    // A new character joins the field by itself when there is room; never create one for the bench.
+    const wantCreate = cfg.features.create && freeField && !wantField && missing.length > 0
+      && p.members.length < rosterCap(p) && p.members.some((m) => m.jobId !== 'novice');
+    const lv = field.map((m) => m.level);
+    const gap = Math.max(...lv) - Math.min(...lv);
+    const low = field.slice().sort((a, b) => a.level - b.level)[0];
+    const leaderMode = (p.expMode || 'igual') === 'nivelar';
+    const wantLeader = cfg.features.leader && field.length > 1 && (gap >= cfg.catchUpGap ? !(leaderMode && p.leaderId === low.id) : (leaderMode && gap < 5));
+    const wantMode = cfg.features.huntMode && field.length >= 3 && (p.modoDeCacada || 'junto') !== cfg.huntMode;
+    return { p, field, slots, missing, freeField, wantField, wantCreate, gap, low, leaderMode, wantLeader, wantMode };
+  }
+
+  // ---- mercenary healer ----
+  // Price/hour = max(5000, 500 x highest level). Heals ~6.3 x level HP every 4 s, buffs Blessing/Inc AGI
+  // when nobody in the field has them. Takes no slot. Time runs only while hunting; up to 24 h banked.
+  const hasHealer = (field) => field.some((m) => ((m.skillLevels || {}).al_heal || 0) > 0);
+  let spent = 0; // zeny this script spent (keeps the income rate honest)
+  function mercWants() {
+    const p = party(); const field = fieldMembers();
+    const left = (p.mercenaria && p.mercenaria.segundos) || 0;
+    const perH = Math.max(5000, (p.nivelMaisAlto || 1) * 500);
+    const out = { left, perH, reason: null, hours: 0, want: false };
+    if (!cfg.features.mercenary) { out.reason = null; return out; }
+    if (p.members.length < 2) { out.block = 'needs 2 characters'; return out; }
+    const R = rates();
+    const recentWipe = wipes.some((w) => Date.now() - w.t < 30 * 60000);
+    if (!hasHealer(field)) out.reason = 'no healer (Heal) in the field';
+    else if (recentWipe) out.reason = 'a wipe in the last 30 min';
+    else if (R.zeny > 0 && perH <= cfg.mercMaxShare * R.zeny) out.reason = `costs under ${Math.round(cfg.mercMaxShare * 100)}% of income`;
+    const spare = p.zeny - cfg.zenyReserve;
+    out.hours = [8, 3, 1].find((h) => left + h * 3600 <= 24 * 3600 && h * perH <= spare) || 0;
+    out.want = !!out.reason && left < 3600 && out.hours > 0;
+    if (out.reason && left < 3600 && !out.hours) out.block = `needs ${fmtN(perH + cfg.zenyReserve)} zeny (reserve ${fmtN(cfg.zenyReserve)})`;
+    return out;
+  }
+
+  async function taskParty() {
+    if (anyModalOpen() || userBusy() || !due('party', 60000)) return;
+    const w = partyWants();
+    const merc = mercWants();
+    if (!w.wantCreate && !w.wantField && !w.wantLeader && !w.wantMode && !merc.want) return;
+    if (!(await openPartyWindow())) return;
+    const pw = firstProps('onSetModoDeCacada');
+    if (w.wantField) {
+      pw.onToggleHunting(w.wantField.id); await sleep(200);
+      log(`party: ${w.wantField.name} moved from the bench to the field${fieldMembers().some((m) => m.id === w.wantField.id) ? '' : ' (refused)'}`);
+    }
+    if (w.wantMode) { pw.onSetModoDeCacada(cfg.huntMode); log('party: hunting mode -> ' + cfg.huntMode); await sleep(200); }
+    if (w.wantLeader) {
+      if (w.gap >= cfg.catchUpGap) { pw.onSetLeader(w.low.id); log(`party: ${w.low.name} leads (65% exp) to catch up, gap ${w.gap}`); }
+      else { pw.onSetLeader(w.p.leaderId); log('party: exp back to even split'); }
+      await sleep(200);
+    }
+    if (merc.want && pw.onContratarMercenaria) {
+      pw.onContratarMercenaria(merc.hours); await sleep(200);
+      const now = (party().mercenaria || {}).segundos || 0;
+      if (now > merc.left) { spent += merc.hours * merc.perH; log(`mercenary: hired ${merc.hours} h for ${fmtN(merc.hours * merc.perH)} zeny (${merc.reason})`); }
+      else log('mercenary: hire refused by the game');
+    }
+    if (w.wantCreate && firstProps('onCreate')) {
+      const slot = w.missing[0];
+      firstProps('onCreate').onCreate();
+      const t = await waitFor(() => firstProps('onStart'), 2000);
+      if (t) {
+        const names = ['Aldric', 'Brena', 'Corvin', 'Dalia', 'Eamon', 'Freya', 'Garron', 'Hilde', 'Ivo', 'Jora', 'Kael', 'Liora'];
+        const name = names.find((n) => !w.p.members.some((m) => m.name === n)) || 'Hero' + w.p.members.length;
+        const before = party().members.length;
+        t.onStart(name, { sexo: Math.random() < 0.5 ? 'm' : 'f', penteado: 1 + Math.floor(Math.random() * 10) });
+        await sleep(300);
+        const nm = party().members.find((m) => m.name === name && m.jobId === 'novice');
+        if (nm && party().members.length > before) {
+          mem.planOf[nm.id] = slot.i; saveMem();
+          log(`party: created ${name} for plan slot ${slot.i + 1} (${title(slot.pl.first)} → ${title(slot.pl.second)})`);
+        } else log('party: character creation refused');
+      }
+    }
+    await closeModals();
+  }
+
+  // Open an entry of the catalog menu (bestiary / codex / talents).
+  // Returns the window props; false = entry locked in game; null = could not try now.
+  async function openCatalog(re, prop) {
+    if (anyModalOpen()) return null;
+    const cat = $('[data-guia=catalogo]');
+    if (!cat) return null;
+    const btn = cat.querySelector('button') || cat.closest('button') || cat; // the anchor is a wrapper span
+    click(btn);
+    const b = await waitFor(() => btnByText(re), 1200);
+    if (!b) { await closeModals(); return null; }
+    if (b.disabled) { click(btn); return false; } // locked: close the menu again
+    click(b);
+    const props = await waitFor(() => firstProps(prop), 2000);
+    if (!props) await closeModals();
+    return props;
+  }
+
+  // ---- talents ----
+  // Tree (decoded from the game): "key:type:parents" per node, one string per page.
+  // Types: hp sp def mdef atk cast aspd, sF/sC/sS = Physical / Caster / Support+Tank star.
+  const TALENT_TREE = [
+    'vida1:hp: def1:def:vida1 estrela_suporte:sS:def1 mdef1:mdef:estrela_suporte ataque1:atk:mdef1 estrela_fisico:sF:ataque1|vida2 aspd1:aspd:estrela_fisico vida2:hp:def1 sp1:sp:vida2 ataque2:atk:sp1 estrela_conjurador:sC:ataque2 conjuracao1:cast:estrela_conjurador',
+    'vida1:hp: def1:def:vida1 sp1:sp:vida1 estrela_suporte:sS:def1 mdef1:mdef:def1|sp1 conjuracao1:cast:sp1 ataque1:atk:estrela_suporte vida2:hp:mdef1 estrela_conjurador:sC:conjuracao1 aspd1:aspd:ataque1|vida2 def2:def:vida2|estrela_conjurador estrela_fisico:sF:aspd1 ataque2:atk:def2 sp2:sp:estrela_fisico mdef2:mdef:estrela_fisico|ataque2',
+    'vida1:hp: def1:def:vida1 sp1:sp:def1 mdef1:mdef:def1 estrela_suporte:sS:sp1 vida2:hp:sp1|mdef1 conjuracao1:cast:mdef1 ataque1:atk:estrela_suporte aspd1:aspd:vida2 estrela_conjurador:sC:conjuracao1 def2:def:ataque1 estrela_fisico:sF:aspd1 sp2:sp:estrela_conjurador vida3:hp:def2|estrela_fisico mdef2:mdef:estrela_fisico|sp2 ataque2:atk:vida3 conjuracao2:cast:vida3|mdef2 aspd2:aspd:mdef2',
+    'vida1:hp: def1:def:vida1 sp1:sp:vida1 estrela_suporte:sS:def1 vida2:hp:def1|sp1 mdef1:mdef:sp1 ataque1:atk:estrela_suporte|vida2 conjuracao1:cast:vida2|mdef1 def2:def:ataque1 estrela_fisico:sF:ataque1|conjuracao1 sp2:sp:conjuracao1 aspd1:aspd:def2|estrela_fisico mdef2:mdef:estrela_fisico|sp2 vida3:hp:aspd1 estrela_conjurador:sC:aspd1|mdef2 ataque2:atk:mdef2 conjuracao2:cast:vida3|estrela_conjurador def3:def:estrela_conjurador|ataque2 aspd2:aspd:conjuracao2 sp3:sp:conjuracao2|def3 mdef3:mdef:def3',
+  ];
+  const TAL_PAGE = [
+    { max: 5, z: 4e4, e: 15, per: { hp: 6, sp: 2, def: 1, atk: 1 } },
+    { max: 8, z: 2e5, e: 30, per: { hp: 12, sp: 4, def: 1, atk: 1 } },
+    { max: 10, z: 75e4, e: 50, per: { hp: 14, sp: 6, def: 0.5, atk: 0.5 } },
+    { max: 10, z: 15e5, e: 65, per: { hp: 10, sp: 8, def: 0.5, atk: 0.5 } },
+  ];
+  const TAL_NODES = [];
+  TALENT_TREE.forEach((s, pg) => s.split(' ').forEach((t) => {
+    const [k, ty, from] = t.split(':');
+    TAL_NODES.push({ id: `p${pg + 1}_${k}`, pg, ty, max: /^s[FCS]$/.test(ty) ? 3 : TAL_PAGE[pg].max, from: from ? from.split('|').map((f) => `p${pg + 1}_${f}`) : [] });
+  }));
+  const TAL_LABEL = { hp: 'HP', sp: 'SP', def: 'DEF', mdef: 'MDEF', atk: 'ATK/MATK', cast: 'cast time', aspd: 'attack speed', sF: 'Physical star', sC: 'Caster star', sS: 'Support/Tank star' };
+  // Role per build / class, as the game assigns it (decoded).
+  const ROLE_JOB = { crusader: 'tank', mage: 'conjurador', wizard: 'conjurador', sage: 'conjurador', alchemist: 'conjurador', acolyte: 'suporte', priest: 'suporte', bard: 'suporte', dancer: 'suporte' };
+  const ROLE_BUILD = { paladin: 'tank', crusader_b: 'tank', crusader_alt: 'tank', swordsman_vit: 'tank', wizard_b: 'conjurador', high_wizard: 'conjurador', sage_b: 'conjurador', professor: 'conjurador', stalker_plagio: 'conjurador', mage_elemental: 'conjurador', mage_firewall: 'conjurador', wizard_alt: 'conjurador', priest_alt: 'conjurador', sage_alt: 'conjurador', priest_b: 'suporte', high_priest: 'suporte', acolyte_suporte: 'suporte' };
+  const roleOf = (m) => (!m.buildId && m.papelEscolhido) || (m.buildId && (ROLE_BUILD[m.buildId] || 'fisico')) || ROLE_JOB[m.jobId] || 'fisico';
+  // Roles of the field plus the plan characters not created yet (talents are permanent).
+  function roleCounts() {
+    const c = { fisico: 0, conjurador: 0, suporte: 0, tank: 0, total: 0 };
+    for (const m of fieldMembers()) {
+      const pl = m.jobId === 'novice' && mem.planOf[m.id] !== undefined ? cfg.plan[mem.planOf[m.id]] : null;
+      c[pl ? ROLE_BUILD[pl.b2] || ROLE_JOB[pl.second] || 'fisico' : roleOf(m)]++; c.total++;
+    }
+    for (const s of planSlots()) if (!s.m) { c[ROLE_BUILD[s.pl.b2] || ROLE_JOB[s.pl.second] || 'fisico']++; c.total++; }
+    return c;
+  }
+  // Worth of one level, in rough "% party power" (stars +0.5% damage per role member, etc.).
+  function talentValue(n, rc) {
+    const P = TAL_PAGE[n.pg].per; const N = rc.total;
+    switch (n.ty) {
+      case 'sF': return 0.5 * rc.fisico;
+      case 'sC': return 0.5 * rc.conjurador;
+      case 'sS': return 0.3 * (rc.suporte + rc.tank);
+      case 'aspd': return 0.3 * (rc.fisico + 0.3 * (N - rc.fisico));
+      case 'cast': return 0.3 * (rc.conjurador + 0.5 * rc.suporte);
+      case 'atk': return 0.4 * P.atk * N;
+      case 'def': case 'mdef': return 0.12 * P.def * N;
+      case 'hp': return (P.hp / 60) * N;
+      case 'sp': return (P.sp / 40) * N;
+    }
+    return 0;
+  }
+  const essence = () => ((party().inventory || []).find((i) => i.itemId === 'traco_de_talento') || {}).quantity || 0;
+  let pendingCodex = null; // a Codex tier waiting for zeny gets paid before talents
+  // Every open node ranked by value per zeny, with what blocks the best one.
+  function talentPlan() {
+    const p = party(); const lv = p.talentos || {}; const rc = roleCounts();
+    const L = (id) => lv[id] || 0;
+    const pageOpen = [true];
+    for (let pg = 1; pg < 4; pg++) {
+      const prev = TAL_NODES.filter((n) => n.pg === pg - 1);
+      const have = prev.reduce((a, n) => a + L(n.id), 0); const tot = prev.reduce((a, n) => a + n.max, 0);
+      pageOpen[pg] = pageOpen[pg - 1] && have >= Math.ceil(tot * 0.6);
+    }
+    const isOpen = (n) => pageOpen[n.pg] && (!n.from.length || n.from.some((f) => L(f) > 0));
+    const list = [];
+    for (const n of TAL_NODES) {
+      if (!isOpen(n) || L(n.id) >= n.max || (mem.talSkip && mem.talSkip[n.id] > Date.now())) continue;
+      let v = talentValue(n, rc);
+      // First level also opens the nodes behind it: count half of the best one.
+      if (!L(n.id)) { const kids = TAL_NODES.filter((k) => k.from.includes(n.id) && !isOpen(k)); if (kids.length) v += 0.5 * Math.max(...kids.map((k) => talentValue(k, rc))); }
+      const z = TAL_PAGE[n.pg].z, e = TAL_PAGE[n.pg].e;
+      list.push({ id: n.id, n, lv: L(n.id), v, z, e, score: v / z });
+    }
+    list.sort((a, b) => b.score - a.score);
+    const reserve = cfg.zenyReserve + (pendingCodex ? pendingCodex.price : 0);
+    const best = list[0] || null;
+    let block = null;
+    if (best && p.zeny - best.z < reserve) block = `needs ${fmtN(best.z + reserve)} zeny${pendingCodex ? ' (Codex tier first)' : ''}`;
+    else if (best && essence() < best.e) block = `needs ${best.e} Monster Essence (have ${essence()})`;
+    const levels = Object.values(lv).reduce((a, x) => a + x, 0);
+    return { list, best, next: best && !block ? best : null, block, rc, pageOpen, levels };
+  }
+  async function taskTalents() {
+    if (anyModalOpen() || userBusy()) return;
+    if (mem.talentsLocked > Date.now() || !due('talents', 120000)) return;
+    if (!talentPlan().next) return;
+    const w = await openCatalog(/^talent/i, 'onEvoluir');
+    if (w === false) { mem.talentsLocked = Date.now() + 10 * 60000; saveMem(); }
+    if (!w) { lastRun.talents = 0; return; }
+    for (let i = 0; i < 8; i++) {
+      const tp = talentPlan(); if (!tp.next) break;
+      const id = tp.next.id; const before = tp.next.lv;
+      firstProps('onEvoluir').onEvoluir(id); await sleep(150);
+      if (((party().talentos || {})[id] || 0) > before) {
+        spent += tp.next.z;
+        log(`talents: ${TAL_LABEL[tp.next.n.ty]} (page ${tp.next.n.pg + 1}) → ${before + 1}/${tp.next.n.max} for ${fmtN(tp.next.z)} z + ${tp.next.e} essence`);
+      } else { mem.talSkip = mem.talSkip || {}; mem.talSkip[id] = Date.now() + 30 * 60000; saveMem(); log(`talents: ${id} refused by the game; skipped for 30 min`); break; }
+    }
+    await closeModals();
+  }
+
+  // ---- Codex ----
+  // Map Codex (decoded): each map asks for its monsters' materials; tier u needs (cumulative)
+  // round([50,150,350,750,1550][u] x k x dropRate), k = 2/3/4/5 for map Lv <=30/50/70/above.
+  // Tier bonus +0.5/0.5/1/1/4% exp (account-wide). Tiers 2-5 cost 30000 x k^2 x (u-1) zeny.
+  const CODEX_CUM = [0, 50, 150, 350, 750, 1550];
+  const CODEX_BONUS = [0, 0.5, 0.5, 1, 1, 4];
+  function codexTiers(p, room, monsters, items) {
+    const lvl = room.recommendedLevel || 1;
+    const k = lvl <= 30 ? 2 : lvl <= 50 ? 3 : lvl <= 70 ? 4 : 5;
+    const mats = new Map();
+    for (const id of room.mobIds || []) for (const d of (monsters[id] && monsters[id].drops) || []) {
+      const it = items[d.itemId];
+      if (!it || it.type !== 'material' || d.itemId === 'traco_de_talento') continue;
+      mats.set(d.itemId, Math.max(mats.get(d.itemId) || 0, d.dropRate));
+    }
+    const ent = p.codexEntregas || {}; const paid = p.codexDegrausPagos || {};
+    const tiers = []; let prevDone = true;
+    for (let u = 1; u <= 5; u++) {
+      const itens = [];
+      for (const [itemId, rate] of mats) {
+        const f = CODEX_CUM[u] * k * rate; const pede = f >= 1 ? Math.round(f) : 0;
+        if (pede > 0) itens.push({ itemId, pede, entregue: ent[room.id + ':' + itemId] || 0 });
+      }
+      const done = itens.length > 0 && itens.every((x) => x.entregue >= x.pede);
+      const pago = u <= 1 || !!paid[room.id + '#' + u];
+      tiers.push({ u, itens, done, pago, open: prevDone && pago, prevDone, price: u <= 1 ? 0 : 30000 * k * k * (u - 1), bonus: CODEX_BONUS[u] });
+      prevDone = done;
+    }
+    return tiers;
+  }
+  let codexSnap = null; // last computed Codex summary, for the panel
+  const pieceSeen = new Map(); // instanceId -> first time seen in the bag
+  async function taskCodex() {
+    if (anyModalOpen() || userBusy() || !due('codex', 600000)) return;
+    const cp0 = await openCatalog(/^c[oó]dex/i, 'onEntregarEmpilhavel');
+    if (cp0 === false) { codexSnap = { locked: true, t: Date.now() }; return; }
+    if (!cp0) { lastRun.codex = Date.now() - 540000; return; } // retry in a minute
+    const cp = () => firstProps('onEntregarEmpilhavel') || cp0;
+    const have = () => { const h = {}; for (const i of party().inventory || []) h[i.itemId] = (h[i.itemId] || 0) + i.quantity; return h; };
+    const rooms = Object.values(cp0.rooms || {}).filter((r) => r && r.mobIds).sort((a, b) => (a.recommendedLevel || 0) - (b.recommendedLevel || 0));
+    // 1. Hand in materials for every open tier, lowest maps first (what the game's "turn in on all hunts" does).
+    const handIn = (list) => {
+      let n = 0;
+      for (const r of list) {
+        for (let k = 0; k < 5; k++) { // a tier that completes may uncover an already-paid next tier
+          const t = codexTiers(party(), r, cp0.monsters, cp0.items).find((x) => !x.done);
+          if (!t || !t.open) break;
+          const h = have(); let got = 0;
+          for (const it of t.itens) {
+            const q = Math.min(h[it.itemId] || 0, it.pede - it.entregue);
+            if (q > 0 && cp().onEntregarEmpilhavel(it.itemId, q, r.id) !== false) { got += q; h[it.itemId] -= q; }
+          }
+          n += got;
+          if (!got) break;
+        }
+      }
+      return n;
+    };
+    const handed = handIn(rooms);
+    if (handed) log(`codex: handed in ${fmtN(handed)} materials`);
+    // 2. Pay the next tier where it pays off: materials mostly in the bag already (>=50%),
+    //    or the map we hunt now (its materials are then kept instead of sold). Best exp% per zeny first.
+    const p = party(); const h = have(); const cur = S().progress.roomId;
+    const cands = [];
+    let tiersDone = 0, expPct = 0;
+    for (const r of rooms) {
+      const ts = codexTiers(p, r, cp0.monsters, cp0.items);
+      for (const t of ts) if (t.done) { tiersDone++; expPct += t.bonus; }
+      const t = ts.find((x) => !x.done);
+      if (!t || t.pago || !t.prevDone) continue;
+      const need = t.itens.reduce((a, x) => a + Math.max(0, x.pede - x.entregue), 0);
+      const got = t.itens.reduce((a, x) => a + Math.min(h[x.itemId] || 0, Math.max(0, x.pede - x.entregue)), 0);
+      const ready = need ? got / need : 0;
+      if (ready >= 0.5 || r.id === cur) cands.push({ room: r.id, u: t.u, price: t.price, bonus: t.bonus, ready, score: t.bonus / t.price });
+    }
+    cands.sort((a, b) => b.score - a.score);
+    pendingCodex = null; let opened = 0;
+    for (const c of cands) {
+      if (opened >= 3) break; // up to 3 tiers per run
+      if (party().zeny - c.price < cfg.zenyReserve) { if (!pendingCodex) pendingCodex = c; continue; }
+      cp().onAbrirDegrau(c.room, c.u); await sleep(150);
+      if ((party().codexDegrausPagos || {})[c.room + '#' + c.u]) {
+        spent += c.price; opened++;
+        const n = handIn(rooms.filter((r) => r.id === c.room));
+        log(`codex: opened ${roomName(c.room)} tier ${c.u} for ${fmtN(c.price)} zeny (+${c.bonus}% exp when done); handed in ${fmtN(n)} more`);
+      }
+      else { log(`codex: ${roomName(c.room)} tier ${c.u} refused`); break; }
+    }
+    // 3. Equipment Codex: the first copy of each piece+rarity adds exp% and loot%. Hand in only pieces
+    //    that are spare: a duplicate is in the bag, the set family is outdated, or no one uses that class line.
+    const ctx = mapContext();
+    const lines = new Set(ctx.field.map(lineOf).concat(cfg.plan.map((x) => LINE_OF[x.first])));
+    const bag = (party().equipmentInventory || []).slice();
+    const now = Date.now(); let pieces = 0;
+    for (const e of bag) if (!pieceSeen.has(e.instanceId)) pieceSeen.set(e.instanceId, now);
+    for (const e of bag) {
+      const ent = party().codexEntregas || {};
+      const mm = /^set_([a-z]+)_([a-z]+)_/.exec(e.itemId || '');
+      if (!mm || e.locked || ent[e.itemId + '#' + e.rarity] || now - pieceSeen.get(e.instanceId) < 5 * 60000) continue;
+      const dup = bag.some((o) => o !== e && o.itemId === e.itemId);
+      const old = FAMILIES.indexOf(mm[1]) < ctx.topFam;
+      if (!(dup || old || !lines.has(mm[2]))) continue;
+      if (cp().onEntregarPeca(e.instanceId) !== false && !(party().equipmentInventory || []).some((o) => o.instanceId === e.instanceId)) pieces++;
+    }
+    if (pieces) log(`codex: handed in ${pieces} gear piece${pieces > 1 ? 's' : ''} (equipment Codex)`);
+    codexSnap = { t: Date.now(), tiersDone, tiersTotal: rooms.length * 5, expPct, next: cands[0] || null, pending: pendingCodex };
+    await closeModals();
+  }
+
+  // 7. Map choice.
+  const wipes = [];
+  let lastAliveCount = null;
+  function trackWipes() {
+    const f = fieldMembers(); const alive = f.filter((m) => m.alive).length;
+    if (lastAliveCount > 0 && alive === 0) {
+      const room = S().progress.roomId; wipes.push({ room, t: Date.now() });
+      const recent = wipes.filter((w) => w.room === room && Date.now() - w.t < 15 * 60000).length;
+      log(`wipe on ${room} (${recent} in 15 min)`);
+      if (recent >= 2) { mem.banned[room] = Date.now() + 30 * 60000; saveMem(); log(`map: ${room} benched for 30 min`); }
+    }
+    lastAliveCount = alive;
+  }
+  // Unfinished objective lines (trials, NPC requests, dailies) from the quest tracker.
+  // Each line carries `onde` = where it progresses; for map objectives, the list of map ids.
+  function objectives() {
+    const out = []; const seen = new Set();
+    for (const f of fibers()) {
+      const p = f.memoizedProps;
+      if (!p || !Array.isArray(p.linhas)) continue;
+      for (const l of p.linhas) {
+        if (!l || !l.onde || l.onde.tipo !== 'mapas' || !(l.atual < l.alvo)) continue;
+        const key = (l.texto || '') + '|' + l.onde.salas.join(',');
+        if (seen.has(key)) continue; seen.add(key);
+        const rotate = /diferentes|different/i.test((l.curto || '') + (l.texto || ''));
+        const anyMap = !rotate && l.onde.salas.length > 6; // "any monster/boss": progresses anywhere
+        out.push({ text: l.texto, salas: l.onde.salas, rotate, anyMap });
+      }
+    }
+    return out;
+  }
+  // Kills made in a map since we arrived (party.mobKills counts per monster).
+  const arrival = { room: null, kills: 0 };
+  function killsIn(roomId) {
+    const r = roomsLive && roomsLive[roomId]; const mk = party().mobKills || {};
+    if (!r || !r.mobIds) return 0;
+    return r.mobIds.reduce((a, id) => a + (mk[id] || 0), 0);
+  }
+  function trialPick(eligible) {
+    const cur = S().progress.roomId;
+    if (arrival.room !== cur) { arrival.room = cur; arrival.kills = killsIn(cur); }
+    mem.trialVisited = mem.trialVisited || {};
+    for (const o of objectives()) {
+      if (o.anyMap) continue;
+      const ok = eligible.filter((r) => o.salas.includes(r.id));
+      if (!ok.length) continue;
+      if (o.rotate) {
+        // "N kills on different maps": stay until N(+2) kills here, then move to a map not used yet.
+        const per = parseInt(((o.text || "").match(/\d+/) || [30])[0], 10) + 2;
+        if (o.salas.includes(cur) && killsIn(cur) - arrival.kills >= per) { mem.trialVisited[cur] = Date.now(); saveMem(); }
+        const fresh = ok.filter((r) => !(Date.now() - (mem.trialVisited[r.id] || 0) < 3 * 3600e3)).sort((a, b) => b.lv - a.lv);
+        if (fresh.some((r) => r.id === cur)) return { room: cur, why: 'trial: different maps (staying for kills)', urgent: true };
+        if (fresh.length) return { room: fresh[0].id, why: 'trial: different maps (next map)', urgent: true };
+        continue;
+      }
+      const best = ok.sort((a, b) => b.lv - a.lv)[0];
+      return { room: best.id, why: 'objective: ' + (o.text || 'trial'), urgent: true };
+    }
+    return null;
+  }
+  const famIdx = (r) => FAMILIES.indexOf(r.fam);
+  // Every map with the reason it can or cannot be used now (the panel's Maps tab shows this).
+  function mapContext() {
+    const p = party();
+    const field = fieldMembers();
+    const lvAvg = field.reduce((a, m) => a + m.level, 0) / field.length;
+    const unlockLv = p.nivelMaisAlto || Math.max(...field.map((m) => m.level));
+    const P = partyPower();
+    const powerTier = Math.max(-1, Math.floor((P - 30) / 100) - 1);
+    const now = Date.now();
+    // Level is the main gate. Power (gear) only limits maps above the party's average level,
+    // and maps more than one gear tier above what the party wears.
+    const rows = roomTable().map((r) => {
+      let st = 'ok';
+      if (r.lv > unlockLv) st = 'locked';
+      else if (mem.banned[r.id] > now) st = 'benched';
+      else if (r.lv > lvAvg + cfg.levelAbove) st = 'too high';
+      else if (!(r.lv <= lvAvg || recPower(r.fam) <= P + 50)) st = 'low power';
+      else if (famIdx(r) > Math.max(powerTier + 2, 1)) st = 'gear tier';
+      return Object.assign({}, r, { st, score: 0 });
+    });
+    const eligible = rows.filter((r) => r.st === 'ok');
+    const topFam = eligible.length ? Math.max(...eligible.map(famIdx)) : 0;
+    const needy = field.filter((m) => m.jobId !== 'novice' && setPieces(m, topFam) < cfg.fullSetPieces);
+    for (const r of eligible) {
+      if (famIdx(r) !== topFam) continue;
+      r.score = needy.filter((m) => r.lines.includes(lineOf(m))).reduce((a, m) => a + (10 - setPieces(m, topFam)), 0);
+    }
+    return { p, field, lvAvg, unlockLv, P, powerTier, rows, eligible, topFam, needy };
+  }
+  // Catch-up: a field character far behind leads (65% exp) and the party hunts a map within
+  // 10 levels of that character, where its exp is not cut (decoded: carried characters lose
+  // 20-85% beyond 10 levels, while low-level multipliers make a near-level map worth 3-4x).
+  function catchUpPick(rows, field) {
+    if (!cfg.features.leader || field.length < 2) return null;
+    const s = field.slice().sort((a, b) => a.level - b.level);
+    const low = s[0]; const top = s[s.length - 1];
+    if (top.level - low.level < cfg.catchUpGap) return null;
+    // 'too high' is measured against the average, which the newcomer drags down; gear limits still apply.
+    const ok = rows.filter((r) => (r.st === 'ok' || r.st === 'too high') && r.lv <= Math.min(low.level + 7, top.level));
+    if (!ok.length) return null;
+    const ln = lineOf(low);
+    const score = (r) => r.lv + (r.exp ? 3 : 0) + (r.lines.includes(ln) ? 2 : 0);
+    const best = ok.sort((a, b) => score(b) - score(a))[0];
+    const cur = rows.find((r) => r.id === S().progress.roomId);
+    const urgent = !cur || cur.lv > low.level + 10 || cur.lv < low.level - 8;
+    return { room: best.id, why: `catch-up: ${low.name} (Lv ${low.level}) leads on a map near their level`, urgent, catchUp: low.id };
+  }
+  function decideRoom() {
+    const { field, lvAvg, P, eligible, topFam, needy, rows } = mapContext();
+    if (!eligible.length) return { room: 'room_poring', why: 'nothing eligible yet' };
+
+    if (cfg.mapMode === 'manual' && cfg.manualRoom) return { room: cfg.manualRoom, why: 'manual' };
+
+    const tp = trialPick(eligible);
+    if (tp) return tp;
+    const cu = catchUpPick(rows, field);
+    if (cu) return cu;
+    // Gear: who lacks the set of the best family we can farm?
+    const gearRooms = eligible.filter((r) => r.score > 0).map((r) => ({ r, score: r.score }))
+      .sort((a, b) => b.score - a.score || (b.r.lv - a.r.lv) || (b.r.exp - a.r.exp));
+    const expRooms = eligible.slice().sort((a, b) => (b.exp - a.exp) || (b.lv - a.lv));
+    if ((cfg.mapMode === 'gear' || cfg.mapMode === 'auto') && gearRooms.length && cfg.mapMode !== 'exp') {
+      const g = gearRooms[0];
+      return { room: g.r.id, why: `gear: ${FAMILIES[topFam]} set for ${needy.filter((m) => g.r.lines.includes(lineOf(m))).map((m) => m.name).join(', ')}` };
+    }
+    // Exp: highest EXP-tagged map we qualify for (falls back to highest map).
+    const best = expRooms.filter((r) => r.lv <= lvAvg + 1)[0] || expRooms[0];
+    return { room: best.id, why: `exp (power ${P}, avg lv ${lvAvg.toFixed(0)})` };
+  }
+  let roomSince = 0, lastRoom = null; // 0: the first decision after loading may switch right away
+  let lastDecision = null;            // last map decision, for the panel
+  async function goToRoom(roomId) {
+    if (anyModalOpen()) return false;
+    const list = await openMapList();
+    if (!list) return false;
+    if (!roomId || !list.rooms[roomId]) { await closeModals(); return false; }
+    list.onSelect(roomId);
+    await sleep(500); await closeModals();
+    return true;
+  }
+  async function openMapList() {
+    // Town window: "Hunt" tab then the "Hunt"/"Caçada" entry of its menu opens the map list.
+    const tab = btnByText(/^(hunt|caçar)$/i);
+    if (!tab) return false;
+    click(tab); await sleep(300);
+    const sub = $$('button').filter((b) => visible(b) && /^(hunt|caçada)$/i.test(b.textContent.trim())).pop();
+    if (sub && sub !== tab) { click(sub); }
+    const list = await waitFor(() => firstProps('onSelect', (p) => p.rooms), 2000);
+    if (!list) { await closeModals(); return null; }
+    roomsLive = list.rooms;
+    return list;
+  }
+  async function taskMap() {
+    const st = S(); const ph = phase();
+    const cur = st.progress.roomId;
+    if (cur !== lastRoom) { if (lastRoom !== null) roomSince = Date.now(); lastRoom = cur; }
+    if (st.progress.torre || ph === 'boss' ) { status = 'tower / boss fight: map choice paused'; return; } // never interrupt tower/boss runs
+    if (userBusy() || anyModalOpen()) return;
+    if (!roomsLive && due('harvestRooms', 30000)) { if (await openMapList()) await closeModals(); }
+    const d = decideRoom();
+    lastDecision = Object.assign({ t: Date.now(), from: cur }, d);
+    status = d.room === cur ? `stay on ${roomName(cur)}: ${d.why}` : `${roomName(cur)} → ${roomName(d.room)}: ${d.why}`;
+    const inTown = ph === 'town';
+    // Current map far below the party (or benched) counts as urgent.
+    const curRoom = roomTable().find((r) => r.id === cur);
+    const lvAvg = fieldMembers().reduce((a, m) => a + m.level, 0) / fieldMembers().length;
+    if (curRoom && curRoom.lv < lvAvg - 10 && d.room !== cur) d.urgent = true;
+    const stayedEnough = Date.now() - roomSince > cfg.minStayMin * 60000;
+    if (!inTown && (d.room === cur || (!d.urgent && !stayedEnough && !(mem.banned[cur] > Date.now())))) return;
+    if (!due('map', 20000)) return;
+    log(`map: ${roomName(cur)} → ${roomName(d.room)} (${d.why})`);
+    await goToRoom(d.room);
+  }
+
+  // --------------------------------------------------------------- loop ----
+  let running = false;
+  async function tick() {
+    if (running || !cfg.enabled) return;
+    running = true;
+    try {
+      if (!S()) { status = 'waiting for game'; return; }
+      const ph = phase();
+      if (ph !== 'town' && ph !== 'playing') { status = 'phase: ' + ph; if (cfg.features.popups) await taskPopups(); return; }
+      trackWipes();
+      const F = cfg.features;
+      doing = 'dialogs and pop-ups'; if (F.popups) await taskPopups();
+      doing = 'quests'; if (F.quests) await taskQuests();
+      doing = 'job changes'; if (F.jobs) await taskJobs();
+      doing = 'builds'; if (F.builds) await taskBuilds();
+      doing = 'equipment'; if (F.equip) await taskEquip();
+      doing = 'selling'; if (F.sell) await taskSell();
+      doing = 'collecting'; if (F.collect) await taskCollect();
+      doing = 'party'; await taskParty();
+      doing = 'Codex'; if (F.codex) await taskCodex();
+      doing = 'talents'; if (F.talents) await taskTalents();
+      doing = 'map choice'; if (F.map) await taskMap();
+      doing = userBusy() ? 'paused: you are playing' : 'idle (hunting)';
+    } catch (e) {
+      log('error: ' + (e && e.message));
+      console.error(e);
+    } finally { running = false; ui.render(); }
+  }
+
+  // ---------------------------------------------------------- estimates ----
+  // Exp tables per character (the game picks them by class and rebirth).
+  const effJob = (m) => (m.renascido ? REBIRTH[m.jobId] || m.jobId : m.jobId);
+  function jobTable(m) {
+    const j = effJob(m);
+    if (j === 'novice') return JOB_EXP.novice;
+    if (j === 'novice_high') return JOB_EXP.novice_high;
+    if (FIRST_JOBS.includes(j)) return JOB_EXP.first;
+    if (/_high$/.test(j)) return JOB_EXP.first_high;
+    if (SECOND_TO_FIRST[j]) return JOB_EXP.second;
+    return JOB_EXP.trans;
+  }
+  const baseTable = (m) => (m.renascido ? EXP_TRANS : EXP_BASE);
+  const needBase = (m) => (m.level >= MAX_BASE ? Infinity : baseTable(m)[m.level - 1]);
+  const needJob = (m) => (m.jobLevel >= jobTable(m).length ? Infinity : jobTable(m)[m.jobLevel - 1]);
+  // Exp still needed to go from (lv, exp) to level `target`.
+  function expTo(table, lv, exp, target) { let s = -exp; for (let l = lv; l < target; l++) s += table[l - 1] || 0; return Math.max(0, s); }
+  // Exp earned since level 1 of the table (lets rates span level-ups).
+  function expSoFar(table, lv, exp) { let s = exp; for (let l = 1; l < lv; l++) s += table[l - 1] || 0; return s; }
+  const totalKills = (p) => Object.values(p.mobKills || {}).reduce((a, b) => a + (+b || 0), 0);
+
+  // Samples every 15 s; rates come from the last `rateWindowMin` minutes.
+  const samples = [];
+  const objHist = {};                       // tracker line -> first sample {t, atual}
+  const mapSeen = { room: undefined, t: Date.now(), fromLoad: true };
+  function sample() {
+    const st = S(); if (!st || !st.party) return;
+    const p = st.party; const now = Date.now();
+    const ms = {};
+    for (const m of p.members) {
+      ms[m.id] = { bk: m.renascido ? 'T' : 'N', b: expSoFar(baseTable(m), m.level, m.exp), jk: key(m), j: expSoFar(jobTable(m), m.jobLevel, m.jobExp) };
+    }
+    samples.push({ t: now, zeny: p.zeny + spent, kills: totalKills(p), m: ms });
+    while (samples.length > 2 && now - samples[0].t > 90 * 60000) samples.shift();
+    for (const l of trackerLines()) {
+      if (l.alvo == null) continue;
+      const h = objHist[l.key];
+      if (!h || l.atual < h.atual) objHist[l.key] = { t: now, atual: l.atual };
+    }
+    const cur = st.progress.roomId;
+    if (mapSeen.room === undefined) mapSeen.room = cur;
+    else if (cur !== mapSeen.room) Object.assign(mapSeen, { room: cur, t: now, fromLoad: false });
+  }
+  function rates() {
+    const now = Date.now();
+    const win = samples.filter((s) => now - s.t <= cfg.rateWindowMin * 60000);
+    const last = samples[samples.length - 1];
+    const out = { span: 0, zeny: null, kills: null, m: {} };
+    if (!last || !win.length) return out;
+    const first = win[0]; out.span = last.t - first.t;
+    const hrs = (a) => (last.t - a.t) / 3600e3;
+    if (out.span >= 60000) { out.zeny = (last.zeny - first.zeny) / hrs(first); out.kills = (last.kills - first.kills) / hrs(first); }
+    for (const id of Object.keys(last.m)) {
+      const L = last.m[id]; const r = { base: null, job: null };
+      const fb = win.find((s) => s.m[id] && s.m[id].bk === L.bk);
+      const fj = win.find((s) => s.m[id] && s.m[id].jk === L.jk);
+      if (fb && last.t - fb.t >= 60000) r.base = (L.b - fb.m[id].b) / hrs(fb);
+      if (fj && last.t - fj.t >= 60000) r.job = (L.j - fj.m[id].j) / hrs(fj);
+      out.m[id] = r;
+    }
+    return out;
+  }
+  // Every line of the quest tracker (trials, requests, dailies) with its counter.
+  function trackerLines() {
+    const out = []; const seen = new Set();
+    for (const f of fibers()) {
+      const p = f.memoizedProps;
+      if (!p || !Array.isArray(p.linhas)) continue;
+      for (const l of p.linhas) {
+        if (!l) continue;
+        const text = l.texto || l.curto || '';
+        const k = text + '|' + (l.alvo == null ? '' : l.alvo);
+        if (!text || seen.has(k)) continue; seen.add(k);
+        out.push({ key: k, text, atual: typeof l.atual === 'number' ? l.atual : null, alvo: typeof l.alvo === 'number' ? l.alvo : null,
+          where: l.onde && l.onde.tipo === 'mapas' ? l.onde.salas : null });
+      }
+    }
+    // Main-quest card in the corner ("Reach level 15 · 13/15").
+    const num = (x) => Number(String(x).replace(/[^\d]/g, ''));
+    for (const el of document.querySelectorAll('.missao-no-canto')) {
+      const name = ($('.missao-no-canto-nome', el) || {}).textContent || '';
+      const text = ($('.missao-no-canto-texto', el) || {}).textContent || '';
+      const cnt = /([\d.,]+)\s*\/\s*([\d.,]+)/.exec(($('.missao-na-caca-conta', el) || {}).textContent || '');
+      const k = 'q|' + name + '|' + text;
+      if (!name || seen.has(k)) continue; seen.add(k);
+      out.push({ key: k, text: name + ': ' + text.replace(/\.$/, ''), atual: cnt ? num(cnt[1]) : null, alvo: cnt ? num(cnt[2]) : null, where: null });
+    }
+    return out;
+  }
+  const etaMs = (remaining, perHour) => (!(remaining > 0) ? 0 : perHour > 0 ? (remaining / perHour) * 3600e3 : null);
+  const maxEta = (...a) => (a.some((x) => x == null) ? null : Math.max(...a));
+  function fmtDur(ms) {
+    if (ms == null || !isFinite(ms)) return '?';
+    if (ms <= 0) return 'now';
+    const m = ms / 60e3; if (m < 1) return Math.ceil(ms / 1e3) + 's';
+    if (m < 60) return Math.round(m) + 'm';
+    const h = m / 60; if (h < 48) return (h < 10 ? h.toFixed(1) : Math.round(h)) + 'h';
+    return (h / 24).toFixed(1) + 'd';
+  }
+  const fmtEta = (ms) => (ms == null ? '<span class="n-dim">?</span>' : ms <= 0 ? 'now' : '~' + fmtDur(ms));
+  function fmtN(n) {
+    if (n == null || !isFinite(n)) return '?';
+    const a = Math.abs(n);
+    if (a >= 1e6) return (n / 1e6).toFixed(a >= 1e7 ? 1 : 2) + 'M';
+    if (a >= 1e4) return (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k';
+    return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  }
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const planOfPeek = (m) => (mem.planOf[m.id] !== undefined ? cfg.plan[mem.planOf[m.id]] || null : null);
+  const HUNT_LABEL = { puxar: 'Puller', junto: 'Together', espalhado: 'Spread' };
+
+  // Set pieces worn, per family; `best` = highest family worn.
+  function gearOf(m) {
+    const eq = new Set(Object.values(m.equipped || {}));
+    const c = {};
+    for (const inst of m.equipmentInventory || []) {
+      if (!eq.has(inst.instanceId)) continue;
+      const mm = /^set_([a-z]+)_/.exec(inst.itemId || ''); if (mm) c[mm[1]] = (c[mm[1]] || 0) + 1;
+    }
+    let best = null; for (const f of FAMILIES) if (c[f]) best = f;
+    return { counts: c, best, n: best ? c[best] : 0 };
+  }
+
+  // Next milestone of a character and the time it should take at the current rate.
+  function memberForecast(m, R) {
+    const pl = planOfPeek(m);
+    const r = (R && R.m[m.id]) || {};
+    const bt = baseTable(m), jt = jobTable(m), mj = jt.length;
+    const nb = needBase(m), nj = needJob(m);
+    const toLv = (n) => (m.level >= n ? 0 : etaMs(expTo(bt, m.level, m.exp, n), r.base));
+    const toJob = (n) => (m.jobLevel >= n ? 0 : etaMs(expTo(jt, m.jobLevel, m.jobExp, n), r.job));
+    let next;
+    if (m.prova) next = { text: `${title(m.prova.classe)} trial running (see objectives)`, eta: null };
+    else if (m.jobId === 'novice') next = { text: pl ? `Job 10 → ${title(pl.first)} trial` : 'Job 10 → job change (not in plan: yours)', eta: toJob(10) };
+    else if (FIRST_JOBS.includes(m.jobId)) next = { text: pl ? `Job 50 → ${title(pl.second)} trial` : 'Job 50 → 2nd class (not in plan: yours)', eta: toJob(50) };
+    else if (!m.renascido) next = { text: 'Lv 99 + Job 50 → rebirth trial (MVP Lv 80+ kill: yours)', eta: maxEta(toLv(MAX_BASE), toJob(50)) };
+    else next = { text: `Lv ${MAX_BASE} / Job ${mj} (max)`, eta: maxEta(toLv(MAX_BASE), toJob(mj)) };
+    return {
+      m, pl, r, next, gear: gearOf(m), maxJob: mj, toLv, toJob,
+      lvPct: isFinite(nb) ? m.exp / nb : 1, jobPct: isFinite(nj) ? m.jobExp / nj : 1,
+      etaLv: isFinite(nb) ? etaMs(nb - m.exp, r.base) : 0, etaJob: isFinite(nj) ? etaMs(nj - m.jobExp, r.job) : 0,
+    };
+  }
+  // Party-wide milestones: next map unlock, next gear tier, next party slot.
+  function partyForecast(R) {
+    const p = party(); const out = {};
+    if (!p.members.length) return out;
+    const unlockLv = p.nivelMaisAlto || Math.max(...p.members.map((m) => m.level));
+    const top = p.members.slice().sort((a, b) => b.level - a.level || b.exp - a.exp)[0];
+    const r = R.m[top.id] || {};
+    const at = (lv) => etaMs(expTo(baseTable(top), top.level, top.exp, lv), r.base);
+    const rooms = roomTable().slice().sort((a, b) => a.lv - b.lv);
+    const next = rooms.find((x) => x.lv > unlockLv);
+    if (next) out.unlock = { room: next, who: top.name, eta: at(next.lv) };
+    const topTier = Math.max(...rooms.filter((x) => x.lv <= unlockLv).map(famIdx), 0);
+    const tier = rooms.find((x) => famIdx(x) > topTier);
+    if (tier) out.tier = { room: tier, who: top.name, eta: at(tier.lv) };
+    const ns = p.slots + 1;
+    if (ns <= 6) out.slot = { n: ns, cost: SLOT_COST[ns], quest: !!p.aberturaPorMissao, eta: p.zeny >= SLOT_COST[ns] ? 0 : etaMs(SLOT_COST[ns] - p.zeny, R.zeny) };
+    return out;
+  }
+
+  // What the script will do next, soonest first. eta null = informational.
+  const INTERVAL = { equip: 90e3, sell: 180e3, storage: 300e3, mail: 900e3, questWindow: 120e3, party: 60e3, codex: 600e3, talents: 120e3 };
+  const nextRun = (name) => Math.max(0, (lastRun[name] || 0) + INTERVAL[name] - Date.now());
+  function upNext() {
+    const out = []; const F = cfg.features; const now = Date.now();
+    if (!cfg.enabled) return [{ eta: null, text: 'Autoplayer is OFF. Press ON to resume.' }];
+    if (userBusy()) out.push({ eta: 20000 - (now - lastUserInput), text: 'Paused while you play; resumes after 20 s without clicks' });
+    const p = party(); const st = S(); const cur = st.progress.roomId;
+    for (const m of p.members) {
+      const pl = planOfPeek(m);
+      if (m.prova) { out.push({ eta: null, text: `${esc(m.name)}: ${title(m.prova.classe)} trial; turned in as soon as the tracker shows it done` }); continue; }
+      if (F.jobs) {
+        if (m.jobId === 'novice' && m.jobLevel >= 10) out.push({ eta: 0, text: pl ? `Start ${title(pl.first)} trial for ${esc(m.name)}` : `${esc(m.name)} can change job (not in plan: yours)` });
+        else if (FIRST_JOBS.includes(m.jobId) && m.jobLevel >= 50) out.push({ eta: 0, text: pl ? `Start ${title(pl.second)} trial for ${esc(m.name)}` : `${esc(m.name)} can take a 2nd class (yours)` });
+        else if (isSecond(m.jobId) && !m.renascido && m.level >= 99 && m.jobLevel >= 50) out.push({ eta: 0, text: `Start rebirth trial for ${esc(m.name)} (you fight the MVP)` });
+      }
+      if (F.builds && m.escolhaDeBuildPendente) out.push({ eta: 0, text: `Pick a build for ${esc(m.name)}` });
+    }
+    if (F.map) {
+      const d = lastDecision;
+      if (st.progress.torre) out.push({ eta: null, text: 'Tower run: map choice paused' });
+      else if (d && d.room !== cur) out.push({ eta: d.urgent ? 0 : Math.max(0, roomSince + cfg.minStayMin * 60000 - now), text: `Move to <b>${esc(roomName(d.room))}</b>: ${esc(d.why)}` });
+      else if (d) out.push({ eta: null, text: `Stay on <b>${esc(roomName(cur))}</b>: ${esc(d.why)}` });
+    }
+    const w = partyWants();
+    if (w.wantField) out.push({ eta: nextRun('party'), text: `Move <b>${esc(w.wantField.name)}</b> from the bench to the free field slot` });
+    if (w.wantCreate) { const s0 = w.missing[0]; out.push({ eta: nextRun('party'), text: `Create a new character for plan slot ${s0.i + 1}: <b>${title(s0.pl.first)} → ${title(s0.pl.second)}</b>` }); }
+    else if (F.create && w.missing.length && !w.freeField) out.push({ eta: null, text: `${w.missing.length} plan character${w.missing.length > 1 ? 's' : ''} missing; waiting for a free field slot` });
+    const mc = mercWants();
+    if (mc.want) out.push({ eta: nextRun('party'), text: `Hire the mercenary ${mc.hours} h for ${fmtN(mc.hours * mc.perH)} z (${esc(mc.reason)})` });
+    else if (mc.reason && mc.block) out.push({ eta: null, text: `Mercenary wanted (${esc(mc.reason)}): ${esc(mc.block)}` });
+    if (F.talents && !(mem.talentsLocked > now)) { const tp = talentPlan(); if (tp.next) out.push({ eta: nextRun('talents'), text: `Talent: ${TAL_LABEL[tp.next.n.ty]} (page ${tp.next.n.pg + 1}) for ${fmtN(tp.next.z)} z` }); }
+    if (F.codex) out.push({ eta: nextRun('codex'), text: 'Codex turn-ins' + (codexSnap && codexSnap.next ? `, then open ${esc(roomName(codexSnap.next.room))} tier ${codexSnap.next.u}` : ''), routine: !(codexSnap && codexSnap.next) });
+    if (w.wantMode) out.push({ eta: nextRun('party'), text: `Set hunting mode to ${HUNT_LABEL[cfg.huntMode]}` });
+    if (w.wantLeader) out.push({ eta: nextRun('party'), text: w.gap >= cfg.catchUpGap ? `${esc(w.low.name)} leads for 65% exp (level gap ${w.gap})` : 'Back to even exp split' });
+    if (F.equip) out.push({ eta: nextRun('equip'), text: 'Equip best', routine: true });
+    if (F.sell) out.push({ eta: nextRun('sell'), text: 'Sell', routine: true });
+    if (F.quests) out.push({ eta: nextRun('questWindow'), text: 'Quests', routine: true });
+    if (F.collect) { out.push({ eta: nextRun('storage'), text: 'Storage', routine: true }); out.push({ eta: nextRun('mail'), text: 'Gifts', routine: true }); }
+    return out.sort((a, b) => (a.eta == null ? -1 : a.eta) - (b.eta == null ? -1 : b.eta));
+  }
+
+  // ----------------------------------------------------------------- ui ----
+  const CSS = `
+#nva-panel{position:fixed;z-index:99999;width:450px;max-height:80vh;display:flex;flex-direction:column;background:rgba(16,20,31,.96);color:#e6ebf5;font:11.5px/1.4 system-ui,-apple-system,Segoe UI,sans-serif;border:1px solid #46506b;border-radius:10px;box-shadow:0 8px 28px #000b;overflow:hidden;text-align:left}
+#nva-panel *{box-sizing:border-box;letter-spacing:normal}
+#nva-panel .n-hd{display:flex;align-items:center;gap:6px;padding:6px 8px;background:#222a3e;cursor:move;user-select:none}
+#nva-panel .n-hd .n-ttl{flex:1;font-weight:700;font-size:12px}
+#nva-panel button{background:#33405e;color:#e6ebf5;border:1px solid #55638a;border-radius:5px;padding:2px 8px;font:inherit;cursor:pointer;line-height:1.4}
+#nva-panel button:hover{background:#41517a}
+#nva-panel .n-pill{padding:1px 8px;border-radius:9px;font-weight:700;font-size:10.5px}
+#nva-panel .n-on{background:#1f7a4a}#nva-panel .n-off{background:#8a2f3a}#nva-panel .n-paused{background:#8a6d1f}
+#nva-panel .n-tabs{display:flex;background:#1a2032;border-bottom:1px solid #313a52}
+#nva-panel .n-tabs a{flex:1;text-align:center;padding:5px 0;cursor:pointer;color:#9aa6c4;text-decoration:none}
+#nva-panel .n-tabs a.n-act{color:#fff;box-shadow:inset 0 -2px #6ea8ff;background:#202842}
+#nva-panel .n-bd{overflow:auto;padding:8px;flex:1}
+#nva-panel .n-mini{padding:4px 8px;font-size:10.5px;color:#c3cce0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#nva-panel h4{margin:9px 0 3px;font-size:10px;letter-spacing:.07em;text-transform:uppercase;color:#8d9bbd}
+#nva-panel h4:first-child{margin-top:0}
+#nva-panel .n-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+#nva-panel .n-kpi{background:#1d2437;border-radius:6px;padding:4px 6px;min-width:0}
+#nva-panel .n-kpi i{display:block;font-style:normal;color:#8d9bbd;font-size:9.5px;text-transform:uppercase;letter-spacing:.05em}
+#nva-panel .n-kpi b{font-size:13px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#nva-panel .n-kpi small{display:block;color:#8d9bbd;font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#nva-panel .n-row{display:flex;gap:8px;padding:2px 0;border-bottom:1px solid #ffffff0c}
+#nva-panel .n-row .n-t{flex:0 0 48px;color:#9ad1ff;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+#nva-panel .n-row .n-x{flex:1;min-width:0}
+#nva-panel .n-dim{color:#8d9bbd}
+#nva-panel .n-good{color:#7fe0a0}#nva-panel .n-warn{color:#e5c06a}#nva-panel .n-bad{color:#ff8f8f}
+#nva-panel .n-bar{position:relative;height:14px;background:#2a3248;border-radius:4px;overflow:hidden;margin:2px 0}
+#nva-panel .n-bar i{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(90deg,#2f6fd0,#5aa0ff)}
+#nva-panel .n-bar.n-j i{background:linear-gradient(90deg,#7a4bd0,#b084ff)}
+#nva-panel .n-bar.n-o i{background:linear-gradient(90deg,#2f8a55,#58c985)}
+#nva-panel .n-bar span{position:relative;display:block;padding:0 5px;font-size:10px;line-height:14px;white-space:nowrap;text-shadow:0 1px 1px #000}
+#nva-panel .n-card{background:#1d2437;border-radius:7px;padding:6px 7px;margin-bottom:6px}
+#nva-panel .n-card .n-hdr{display:flex;gap:6px;align-items:baseline;margin-bottom:2px}
+#nva-panel .n-card .n-hdr b{font-size:12px}
+#nva-panel .n-two{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+#nva-panel table{width:100%;border-collapse:collapse;font-size:10.5px}
+#nva-panel td,#nva-panel th{padding:2px 3px;text-align:left;border-bottom:1px solid #ffffff0c;vertical-align:top}
+#nva-panel th{color:#8d9bbd;font-weight:600;position:sticky;top:-8px;background:#10141f}
+#nva-panel tr.n-cur td{background:#1d3a2a}#nva-panel tr.n-tgt td{background:#26305a}#nva-panel tr.n-lock td{opacity:.55}
+#nva-panel .n-tag{display:inline-block;padding:0 4px;border-radius:3px;background:#2d3650;margin:0 2px 1px 0;font-size:9.5px}
+#nva-panel .n-tag.n-hit{background:#2f6b45}
+#nva-panel pre{white-space:pre-wrap;margin:0;font:10px/1.4 ui-monospace,Consolas,monospace;color:#b9c3d9}
+#nva-panel input,#nva-panel select{background:#141a28;color:#e6ebf5;border:1px solid #46506b;border-radius:4px;font:inherit;padding:1px 3px}
+#nva-panel input[type=number]{width:56px}
+#nva-panel label{cursor:pointer}
+#nva-panel .n-set{display:grid;grid-template-columns:1fr auto;gap:4px 8px;align-items:center}
+#nva-panel .n-feat{display:grid;grid-template-columns:auto 1fr;gap:2px 6px;align-items:start}
+#nva-panel .n-stage{display:inline-block;padding:0 5px;border-radius:4px;background:#2a3248;margin:1px 0}
+#nva-panel .n-stage.n-now{background:#3d6fd6;color:#fff;font-weight:700}
+#nva-panel .n-stage.n-done{background:#244a35;color:#a9e6c2}
+`;
+  const FEATURE_HELP = {
+    popups: 'Click through NPC dialogs, promotion scenes, tutorial tips',
+    quests: 'Start/claim quests, turn in trials, dailies and requests',
+    jobs: 'Start class trials at Job 10 / 50 and rebirth at 99/50',
+    builds: "Pick the plan's build (the game then spends points)",
+    equip: '"Equip best" on every character every 90 s',
+    sell: 'Sell surplus gear up to your auto-sell rarity every 3 min',
+    collect: 'Collect storage (boss drops) and patch gifts',
+    map: 'Choose and switch hunting maps',
+    create: 'Create the plan\'s missing characters and move bench characters into free field slots',
+    leader: 'A character far behind leads (65% exp) on a map near its level',
+    mercenary: 'Hire the mercenary healer when the field has no Heal, after wipes, or when cheap',
+    talents: 'Buy talent levels: best value per zeny for your roles',
+    codex: 'Turn in Codex materials and spare gear; open paid tiers',
+    huntMode: 'Set the party hunting mode (3+ hunters)',
+  };
+  const TABS = [['overview', 'Overview'], ['party', 'Party'], ['maps', 'Maps'], ['plan', 'Plan'], ['upg', 'Upgrades'], ['log', 'Log'], ['settings', 'Settings']];
+  const bar = (pct, text, cls = '') => `<div class="n-bar ${cls}"><i style="width:${Math.max(0, Math.min(1, pct)) * 100}%"></i><span>${text}</span></div>`;
+  const rowT = (t, x) => `<div class="n-row"><span class="n-t">${t}</span><span class="n-x">${x}</span></div>`;
+  const kpi = (label, val, sub) => `<div class="n-kpi"><i>${label}</i><b>${val}</b><small>${sub || '&nbsp;'}</small></div>`;
+  const jobLabel = (m) => title(effJob(m)) + (m.renascido && !REBIRTH[m.jobId] ? ' (reborn)' : '');
+  const measuring = (R) => `measuring (${Math.max(1, Math.ceil((60000 - R.span) / 1000))}s)`;
+
+  function vOverview() {
+    const st = S(); const p = st.party; const R = rates(); const now = Date.now();
+    const cur = st.progress.roomId; const room = roomTable().find((r) => r.id === cur);
+    const field = fieldMembers();
+    const expH = field.reduce((a, m) => a + ((R.m[m.id] || {}).base || 0), 0);
+    const hasRate = R.span >= 60000;
+    let h = '<div class="n-grid">' +
+      kpi('Map', esc(roomName(cur)), room ? `Lv ${room.lv} · ${title(room.fam)} gear${room.exp ? ' · EXP map' : ''}` : esc(phase() || '')) +
+      kpi('Time here', fmtDur(now - mapSeen.t), mapSeen.fromLoad ? 'since page load' : 'since arrival') +
+      kpi('Party power', partyPower() || '?', `${field.length} hunting · ${p.members.length} total`) +
+      kpi('Zeny', fmtN(p.zeny), hasRate ? `${R.zeny >= 0 ? '+' : ''}${fmtN(R.zeny)}/h income` : measuring(R)) +
+      kpi('Kills / hour', hasRate ? fmtN(R.kills) : '…', `over last ${fmtDur(R.span)}`) +
+      kpi('Base exp / hour', hasRate ? fmtN(expH) : '…', 'sum of hunters') +
+      '</div>';
+    h += '<h4>Now</h4>' + rowT('', `<b>${esc(doing)}</b>`) + rowT('map', esc(status));
+    if (lastAction) h += rowT(fmtDur(now - lastAction.t) + ' ago', esc(lastAction.text));
+    const nx = upNext();
+    h += '<h4>Up next</h4>' + nx.filter((x) => !x.routine).slice(0, 7).map((x) => rowT(x.eta == null ? '·' : x.eta <= 0 ? 'now' : fmtDur(x.eta), x.text)).join('');
+    const rt = nx.filter((x) => x.routine);
+    if (rt.length) h += rowT('routine', '<span class="n-dim">' + rt.map((x) => `${x.text} ${x.eta <= 0 ? 'now' : fmtDur(x.eta)}`).join(' · ') + '</span>');
+    h += '<h4>Milestones <span style="text-transform:none;letter-spacing:0">· at the current exp rate; better maps later make far ones shorter</span></h4>';
+    const ms = [];
+    for (const m of p.members) { const f = memberForecast(m, R); ms.push({ eta: f.next.eta, html: `<b>${esc(m.name)}</b> ${esc(f.next.text)} <span class="n-dim">· Lv ${m.level + 1} ${fmtEta(f.etaLv)} · Job ${m.jobLevel + 1} ${fmtEta(f.etaJob)}</span>` }); }
+    const pf = partyForecast(R);
+    if (pf.unlock) ms.push({ eta: pf.unlock.eta, html: `<b>Map</b> ${esc(roomName(pf.unlock.room.id))} unlocks at Lv ${pf.unlock.room.lv} <span class="n-dim">(${esc(pf.unlock.who)})</span>` });
+    if (pf.tier && (!pf.unlock || pf.tier.room.id !== pf.unlock.room.id)) ms.push({ eta: pf.tier.eta, html: `<b>Gear</b> ${title(pf.tier.room.fam)} tier at Lv ${pf.tier.room.lv} (${esc(roomName(pf.tier.room.id))})` });
+    if (pf.slot) ms.push({ eta: pf.slot.quest ? null : pf.slot.eta, html: pf.slot.quest ? `<b>Slot ${pf.slot.n}</b> opens through an NPC request (Quests)` : `<b>Slot ${pf.slot.n}</b> buy for ${fmtN(pf.slot.cost)} zeny (have ${fmtN(p.zeny)}; buying is yours)` });
+    ms.sort((a, b) => (a.eta == null ? Infinity : a.eta) - (b.eta == null ? Infinity : b.eta));
+    h += ms.map((x) => rowT(fmtEta(x.eta), x.html)).join('');
+    const obj = trackerLines().filter((l) => l.alvo != null);
+    if (obj.length) {
+      h += '<h4>Objectives</h4>';
+      for (const l of obj) {
+        const hs = objHist[l.key]; let eta = null;
+        if (l.atual >= l.alvo) eta = 0;
+        else if (hs && l.atual > hs.atual && now - hs.t > 20000) eta = ((l.alvo - l.atual) / (l.atual - hs.atual)) * (now - hs.t);
+        h += bar(l.atual / Math.max(1, l.alvo), `${esc(l.text)} · ${fmtN(l.atual)}/${fmtN(l.alvo)} · ${l.atual >= l.alvo ? 'done' : fmtEta(eta).replace(/<[^>]+>/g, '')}`, 'n-o');
+      }
+    }
+    if (!hasRate) h += `<div class="n-dim" style="margin-top:6px">Estimates appear after 1 minute of hunting and use the last ${cfg.rateWindowMin} min.</div>`;
+    return h;
+  }
+
+  function vParty() {
+    const p = party(); const R = rates();
+    const field = new Set(fieldMembers().map((m) => m.id));
+    const mc = mapContext();
+    let h = `<div class="n-dim" style="margin-bottom:5px">Exp split: <b>${p.expMode === 'nivelar' ? 'leader gets 65%' : 'even'}</b>${p.expMode === 'nivelar' ? ' (' + esc((p.members.find((m) => m.id === p.leaderId) || {}).name || '?') + ')' : ''} · hunting mode <b>${HUNT_LABEL[p.modoDeCacada || 'junto']}</b> · slots ${p.slots}/6</div>`;
+    for (const m of p.members) {
+      const f = memberForecast(m, R);
+      const pl = f.pl;
+      const rb = f.r.base, rj = f.r.job;
+      const topPieces = setPieces(m, mc.topFam);
+      h += `<div class="n-card"><div class="n-hdr"><b>${esc(m.name)}</b><span>${jobLabel(m)}${pl ? ` <span class="n-dim">→ ${title(pl.second)} · ${esc(pl.role)}</span>` : ' <span class="n-dim">(not in plan)</span>'}</span>
+        <span style="margin-left:auto" class="${field.has(m.id) ? 'n-good' : 'n-dim'}">${field.has(m.id) ? 'hunting' : 'bench'}${m.alive === false ? ' · <span class="n-bad">down</span>' : ''}</span></div>
+        <div class="n-two">
+          <div>${bar(f.lvPct, `Lv ${m.level} · ${Math.floor(f.lvPct * 100)}% · next ${fmtEta(f.etaLv).replace(/<[^>]+>/g, '')}`)}<span class="n-dim">${rb != null ? fmtN(rb) + ' exp/h' : 'rate: measuring'}</span></div>
+          <div>${bar(f.jobPct, `Job ${m.jobLevel}/${f.maxJob} · ${Math.floor(f.jobPct * 100)}% · next ${fmtEta(f.etaJob).replace(/<[^>]+>/g, '')}`, 'n-j')}<span class="n-dim">${rj != null ? fmtN(rj) + ' job exp/h' : 'rate: measuring'}</span></div>
+        </div>
+        ${rowT(fmtEta(f.next.eta), 'Next: ' + esc(f.next.text))}
+        <div class="n-dim" style="margin-top:2px">Gear: ${f.gear.best ? `${title(f.gear.best)} set ${f.gear.n}/10` : 'no set pieces'}${mc.eligible.length && LINE_OF[m.jobId] !== 'novice' ? ` · ${title(FAMILIES[mc.topFam])} (best farmable) ${topPieces}/10` : ''} · line ${LINE_LABEL[lineOf(m)]} · build <b>${esc(m.buildId || (m.escolhaDeBuildPendente ? 'pending' : 'none'))}</b>${m.prova ? ` · <span class="n-warn">${title(m.prova.classe)} trial</span>` : ''}</div>
+      </div>`;
+    }
+    return h;
+  }
+
+  function vMaps() {
+    const mc = mapContext(); const cur = S().progress.roomId; const d = lastDecision;
+    const lines = new Set(mc.field.map(lineOf));
+    const stLabel = { ok: '<span class="n-good">usable</span>', locked: 'locked', benched: '<span class="n-bad">benched</span>', 'too high': '<span class="n-warn">level too high</span>', 'low power': '<span class="n-warn">power too low</span>', 'gear tier': '<span class="n-warn">gear tier too high</span>' };
+    let h = `<div class="n-dim" style="margin-bottom:4px">Avg level <b>${mc.lvAvg.toFixed(1)}</b> · unlocked to Lv <b>${mc.unlockLv}</b> · power <b>${mc.P}</b> · mode <b>${cfg.mapMode}</b> · may go ${cfg.levelAbove} Lv above avg<br>
+      Gear lines hunting: ${[...lines].map((l) => `<span class="n-tag n-hit">${LINE_LABEL[l]}</span>`).join('')} · gear score = missing ${title(FAMILIES[mc.topFam])} pieces that map can drop for the party</div>`;
+    if (d) h += rowT('pick', `<b>${esc(roomName(d.room))}</b>: ${esc(d.why)} <span class="n-dim">(${fmtDur(Date.now() - d.t)} ago)</span>`);
+    const showLocked = cfg.ui.showLocked;
+    let lockedShown = 0, lockedHidden = 0;
+    h += '<table><tr><th>Map</th><th>Lv</th><th>Gear</th><th>Drops for</th><th>State</th><th>Score</th></tr>';
+    for (const r of mc.rows.slice().sort((a, b) => a.lv - b.lv)) {
+      if (r.st === 'locked' && !showLocked && lockedShown >= 3) { lockedHidden++; continue; }
+      if (r.st === 'locked') lockedShown++;
+      const cls = r.id === cur ? 'n-cur' : d && r.id === d.room ? 'n-tgt' : r.st === 'locked' ? 'n-lock' : '';
+      const ban = r.st === 'benched' ? ' ' + fmtDur(mem.banned[r.id] - Date.now()) : '';
+      h += `<tr class="${cls}"><td>${esc(roomName(r.id))}${r.exp ? ' <span class="n-tag">EXP</span>' : ''}${r.id === cur ? ' ◀ here' : ''}</td><td>${r.lv}</td><td>${title(r.fam)}</td>
+        <td>${r.lines.length > 3 ? '<span class="n-tag n-hit">every class</span>' : r.lines.map((l) => `<span class="n-tag ${lines.has(l) ? 'n-hit' : ''}">${LINE_LABEL[l] || l}</span>`).join('')}</td><td>${stLabel[r.st] || r.st}${ban}</td><td>${r.score || ''}</td></tr>`;
+    }
+    h += '</table>';
+    if (lockedHidden || showLocked) h += `<div style="margin-top:4px"><button data-a="locked">${showLocked ? 'Hide' : `Show ${lockedHidden} more`} locked maps</button></div>`;
+    h += '<div class="n-dim" style="margin-top:6px">Green row = current map, blue row = chosen map. EXP maps give bonus exp; others give extra loot.</div>';
+    return h;
+  }
+
+  function vPlan() {
+    const p = party(); const byIdx = {};
+    for (const m of p.members) if (mem.planOf[m.id] !== undefined) byIdx[mem.planOf[m.id]] = m;
+    let h = '<div class="n-dim" style="margin-bottom:5px">Characters fill these slots in order. Edit <code>DEFAULT_PLAN</code> in the script to change it.</div>';
+    cfg.plan.forEach((pl, i) => {
+      const m = byIdx[i];
+      const stage = !m ? -1 : m.jobId === 'novice' ? 0 : FIRST_JOBS.includes(m.jobId) ? 1 : !m.renascido ? 2 : 3;
+      const st = (n, txt) => `<span class="n-stage ${stage === n ? 'n-now' : stage > n ? 'n-done' : ''}">${txt}</span>`;
+      h += `<div class="n-card"><div class="n-hdr"><b>${i + 1}. ${title(pl.second)}</b><span class="n-dim">${esc(pl.role)} · ${LINE_LABEL[LINE_OF[pl.first]]} gear</span>
+        <span style="margin-left:auto">${m ? esc(m.name) + ` (Lv ${m.level}/${m.jobLevel})` + (fieldMembers().some((x) => x.id === m.id) ? '' : ' <span class="n-warn">bench</span>') : '<span class="n-dim">missing: created when a field slot is free</span>'}</span></div>
+        ${st(0, 'Novice')} → ${st(1, `${title(pl.first)} <small>${esc(pl.b1)}</small>`)} → ${st(2, `${title(pl.second)} <small>${esc(pl.b2)}</small>`)} → ${st(3, `${title(REBIRTH[pl.second])} <small>${esc(pl.bT)}</small>`)}</div>`;
+    });
+    const off = p.members.filter((m) => mem.planOf[m.id] === undefined);
+    if (off.length) h += '<h4>Not in plan (left to you)</h4>' + off.map((m) => rowT('', `${esc(m.name)} · ${jobLabel(m)} ${m.level}/${m.jobLevel}`)).join('');
+    const planLines = new Set(cfg.plan.map((x) => LINE_OF[x.first]));
+    const both = roomTable().filter((r) => r.lines.length <= 3 && r.lines.filter((l) => planLines.has(l)).length >= 2);
+    h += '<h4>Maps that drop gear for two of the plan\'s lines</h4>' + (both.length ? both.map((r) => rowT('Lv ' + r.lv, `${esc(roomName(r.id))} <span class="n-dim">${title(r.fam)} · ${r.lines.map((l) => LINE_LABEL[l]).join(' + ')}</span>`)).join('') : '<div class="n-dim">none</div>');
+    return h;
+  }
+
+  function vUpgrades() {
+    const p = party(); const now = Date.now(); const R = rates();
+    // Mercenary
+    const mc = mercWants();
+    let h = '<h4>Mercenary healer</h4>';
+    h += rowT('time', mc.left > 0 ? `<b>${fmtDur(mc.left * 1000)}</b> hunting time left` : 'not hired');
+    h += rowT('cost', `${fmtN(mc.perH)} z/hour${R.zeny > 0 ? ` · ${Math.round(mc.perH / R.zeny * 100)}% of income` : ''}`);
+    h += rowT('rule', mc.reason ? `wanted: ${esc(mc.reason)}${mc.block ? ` · <span class="n-warn">${esc(mc.block)}</span>` : mc.left >= 3600 ? ' · topped up below 1 h' : ''}` : (cfg.features.mercenary ? 'not needed: field has a healer, no recent wipes, and she is not cheap enough' : 'feature off'));
+    h += '<div class="n-dim">Heals ~6.3 × top level HP every 4 s, buffs Blessing / Increase AGI if nobody has them. No party slot. A Priest out-heals her several times over.</div>';
+    // Talents
+    const tp = talentPlan(); const rc = tp.rc;
+    h += '<h4>Talents</h4>';
+    if (mem.talentsLocked > now) h += rowT('', '<span class="n-dim">locked in game (opens at party Lv 30, or by NPC request); checked every 10 min</span>');
+    h += rowT('owned', `${tp.levels} levels · essence ${fmtN(essence())} · pages open: ${tp.pageOpen.map((o, i) => o ? ['I', 'II', 'III', 'IV'][i] : null).filter(Boolean).join(', ')}`);
+    h += rowT('roles', `Physical ${rc.fisico} · Caster ${rc.conjurador} · Support ${rc.suporte} · Tank ${rc.tank} <span class="n-dim">(field + plan characters still missing)</span>`);
+    h += rowT('next', tp.best ? `<b>${TAL_LABEL[tp.best.n.ty]}</b> page ${tp.best.n.pg + 1} (${tp.best.lv}/${tp.best.n.max}) · ${fmtN(tp.best.z)} z + ${tp.best.e} essence${tp.block ? ` · <span class="n-warn">${esc(tp.block)}</span>` : ''}` : 'everything open is maxed');
+    h += '<table><tr><th>Buy order</th><th>Lv</th><th>Value</th><th>Cost</th></tr>' + tp.list.slice(0, 6).map((x) => `<tr><td>${TAL_LABEL[x.n.ty]} <span class="n-dim">p${x.n.pg + 1} ${x.n.id.split('_').slice(1).join('_')}</span></td><td>${x.lv}/${x.n.max}</td><td>${x.v.toFixed(2)}</td><td>${fmtN(x.z)}</td></tr>`).join('') + '</table>';
+    h += '<div class="n-dim">Value ≈ % party power per level for your roles (stars +0.5% per role member). A first level also counts half of what it unlocks.</div>';
+    // Codex
+    h += '<h4>Codex</h4>';
+    if (codexSnap && codexSnap.locked) h += rowT('', '<span class="n-dim">Codex locked in game (opens at party Lv 15, or by the Prontera Librarian request); checked every 10 min</span>');
+    else if (!codexSnap) h += rowT('', `<span class="n-dim">${cfg.features.codex ? 'first check in ' + fmtDur(nextRun('codex')) + ' (needs the Codex unlocked in game)' : 'feature off'}</span>`);
+    else {
+      h += rowT('done', `<b>${codexSnap.tiersDone}</b> of ${codexSnap.tiersTotal} map tiers · +${codexSnap.expPct.toFixed(1)}% exp`);
+      const nx = codexSnap.next;
+      h += rowT('next', nx ? `${esc(roomName(nx.room))} tier ${nx.u}: ${fmtN(nx.price)} z for +${nx.bonus}% exp · ${Math.round(nx.ready * 100)}% of materials in bag${codexSnap.pending ? ' · <span class="n-warn">saving zeny (talents wait)</span>' : ''}` : 'no tier ready to open (needs half its materials in the bag, or the current map)');
+      h += rowT('checked', fmtDur(now - codexSnap.t) + ' ago · next ' + fmtDur(nextRun('codex')));
+    }
+    h += '<div class="n-dim">Tiers give +0.5/0.5/1/1/4% exp each (7% per map, account-wide). Materials sell for 3–125 z each, so the script turns them in instead of selling.</div>';
+    return h;
+  }
+
+  function vLog() {
+    return `<div style="margin-bottom:4px"><button data-a="clearlog">Clear</button> <span class="n-dim">${logLines.length} lines, newest first</span></div><pre>${esc(logLines.join('\n'))}</pre>`;
+  }
+
+  function vSettings() {
+    const opt = (v, cur, label) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(label || v)}</option>`;
+    const rooms = roomTable().slice().sort((a, b) => a.lv - b.lv);
+    const num = (k, label, min, max) => `<label for="nva-${k}">${label}</label><input id="nva-${k}" type="number" data-n="${k}" min="${min}" max="${max}" value="${cfg[k]}">`;
+    return `<h4>Map choice</h4><div class="n-set">
+        <label>Map mode</label><select data-c="mapMode">${opt('auto', cfg.mapMode, 'auto: trials, then gear, then exp')}${opt('exp', cfg.mapMode, 'exp: best exp map')}${opt('gear', cfg.mapMode, 'gear: set pieces first')}${opt('manual', cfg.mapMode, 'manual: map below')}</select>
+        <label>Manual map</label><select data-c="manualRoom">${opt('', cfg.manualRoom, '(none)')}${rooms.map((r) => opt(r.id, cfg.manualRoom, `Lv ${r.lv} ${roomName(r.id)}`)).join('')}</select>
+        <label>Hunting mode</label><select data-c="huntMode">${opt('puxar', cfg.huntMode, 'Puller')}${opt('junto', cfg.huntMode, 'Together')}${opt('espalhado', cfg.huntMode, 'Spread')}</select>
+        ${num('levelAbove', 'Max levels above party average', 0, 20)}
+        ${num('minStayMin', 'Minutes before a non-urgent map switch', 0, 120)}
+        ${num('fullSetPieces', 'Set pieces that count as "geared" (of 10)', 1, 10)}
+        ${num('catchUpGap', 'Level gap that starts 65% catch-up', 3, 99)}
+        ${num('rateWindowMin', 'Minutes used to measure rates', 2, 90)}
+      </div>
+      <h4>Spending</h4><div class="n-set">
+        <label for="nva-zenyReserve">Zeny never spent (reserve)</label><input id="nva-zenyReserve" type="number" data-n="zenyReserve" min="0" step="10000" value="${cfg.zenyReserve}" style="width:90px">
+        <label for="nva-mercMaxShare">Mercenary "just in case" if she costs under (share of income)</label><input id="nva-mercMaxShare" type="number" data-n="mercMaxShare" min="0" max="1" step="0.05" value="${cfg.mercMaxShare}">
+      </div>
+      <h4>Features</h4><div class="n-feat">${Object.keys(cfg.features).map((k) => `<input type="checkbox" id="nva-f-${k}" data-f="${k}" ${cfg.features[k] ? 'checked' : ''}><label for="nva-f-${k}"><b>${k}</b> <span class="n-dim">${FEATURE_HELP[k] || ''}</span></label>`).join('')}</div>
+      <h4>Tools</h4><div style="display:flex;flex-wrap:wrap;gap:4px">
+        <button data-a="ticknow">Run one tick now</button><button data-a="resetrates">Reset rate measurements</button>
+        <button data-a="unban">Clear benched maps</button><button data-a="forgetplan">Forget plan slots</button><button data-a="resetpos">Reset panel position</button></div>
+      <div class="n-dim" style="margin-top:6px">${window.NVA_LOADER ? `Loaded ${esc(window.NVA_LOADER.version)} from ${esc(window.NVA_LOADER.from)} (auto-update loader).` : "Installed directly: Violentmonkey checks GitHub for updates on its own schedule."}</div>
+      <div class="n-dim" style="margin-top:4px">Console: <code>NVA.decideRoom()</code>, <code>NVA.forecast()</code>, <code>NVA.state()</code>.</div>`;
+  }
+  const VIEWS = { overview: vOverview, party: vParty, maps: vMaps, plan: vPlan, upg: vUpgrades, log: vLog, settings: vSettings };
+
+  const ui = {
+    el: null,
+    render(force) {
+      if (!this.el) return;
+      const busy = cfg.enabled && userBusy();
+      const pill = this.el.querySelector('.n-pill');
+      pill.className = 'n-pill ' + (!cfg.enabled ? 'n-off' : busy ? 'n-paused' : 'n-on');
+      pill.textContent = !cfg.enabled ? 'OFF' : busy ? 'PAUSED' : 'ON';
+      this.el.querySelector('[data-a=toggle]').textContent = cfg.enabled ? 'Turn off' : 'Turn on';
+      const st = S();
+      if (!st || !st.party) return;
+      const mini = this.el.querySelector('.n-mini');
+      const tabs = this.el.querySelector('.n-tabs'); const bd = this.el.querySelector('.n-bd');
+      tabs.style.display = bd.style.display = cfg.ui.min ? 'none' : '';
+      mini.style.display = cfg.ui.min ? '' : 'none';
+      if (cfg.ui.min) {
+        const nx = upNext().filter((x) => !x.routine)[0];
+        const when = nx && nx.eta != null ? ' (' + (nx.eta <= 0 ? 'now' : fmtDur(nx.eta)) + ')' : '';
+        mini.innerHTML = `${esc(doing)}${nx ? ' · ' + nx.text.replace(/<[^>]+>/g, '') + when : ' · ' + esc(roomName(st.progress.roomId))}`;
+        return;
+      }
+      tabs.querySelectorAll('a').forEach((a) => a.classList.toggle('n-act', a.dataset.tab === cfg.ui.tab));
+      // Settings keeps its inputs: only redrawn when opened.
+      if (cfg.ui.tab === 'settings' && !force) return;
+      const top = bd.scrollTop;
+      try { bd.innerHTML = (VIEWS[cfg.ui.tab] || vOverview)(); } catch (e) { bd.textContent = 'panel error: ' + e.message; console.error(e); }
+      bd.scrollTop = top;
+    },
+    place() {
+      const d = this.el; const { x, y } = cfg.ui;
+      if (x == null || y == null) { d.style.left = ''; d.style.top = ''; d.style.right = '84px'; d.style.bottom = '8px'; return; }
+      d.style.right = ''; d.style.bottom = '';
+      d.style.left = Math.max(0, Math.min(window.innerWidth - 120, x)) + 'px';
+      d.style.top = Math.max(0, Math.min(window.innerHeight - 40, y)) + 'px';
+    },
+    mount() {
+      if (document.getElementById('nva-panel')) return;
+      if (!document.getElementById('nva-style')) { const s = document.createElement('style'); s.id = 'nva-style'; s.textContent = CSS; document.head.appendChild(s); }
+      const d = document.createElement('div');
+      d.id = 'nva-panel';
+      // The game's English mode rewrites page text (and turns 1,163 into 1.163); this attribute opts out.
+      d.setAttribute('data-sem-traducao', '');
+      d.innerHTML = `
+        <div class="n-hd"><span class="n-pill">ON</span><span class="n-ttl">Norvane Autoplayer <span class="n-dim">${VERSION}</span></span>
+          <button data-a="toggle">Turn off</button><button data-a="min" title="Minimize">${cfg.ui.min ? '▢' : '_'}</button></div>
+        <div class="n-mini"></div>
+        <div class="n-tabs">${TABS.map(([k, l]) => `<a data-tab="${k}">${l}</a>`).join('')}</div>
+        <div class="n-bd"></div>`;
+      document.body.appendChild(d);
+      this.el = d; this.place();
+      d.addEventListener('change', (e) => {
+        const t = e.target;
+        if (t.dataset.f) cfg.features[t.dataset.f] = t.checked;
+        if (t.dataset.c) cfg[t.dataset.c] = t.value;
+        if (t.dataset.n) { const v = Number(t.value); if (Number.isFinite(v)) cfg[t.dataset.n] = v; }
+        saveCfg();
+      });
+      d.addEventListener('click', (e) => {
+        const tab = e.target.closest('[data-tab]');
+        if (tab) { cfg.ui.tab = tab.dataset.tab; saveCfg(); this.el.querySelector('.n-bd').scrollTop = 0; this.render(true); return; }
+        const b = e.target.closest('[data-a]'); if (!b) return;
+        const a = b.dataset.a;
+        if (a === 'toggle') { cfg.enabled = !cfg.enabled; saveCfg(); log(cfg.enabled ? 'enabled' : 'disabled'); }
+        if (a === 'min') { cfg.ui.min = !cfg.ui.min; saveCfg(); b.textContent = cfg.ui.min ? '▢' : '_'; }
+        if (a === 'locked') cfg.ui.showLocked = !cfg.ui.showLocked;
+        if (a === 'clearlog') logLines.length = 0;
+        if (a === 'ticknow') { lastUserInput = 0; tick(); }
+        if (a === 'resetrates') { samples.length = 0; for (const k of Object.keys(objHist)) delete objHist[k]; sample(); log('rates reset'); }
+        if (a === 'unban') { mem.banned = {}; saveMem(); log('benched maps cleared'); }
+        if (a === 'forgetplan' && confirm('Forget which plan slot each character fills? They are re-matched by class on the next tick.')) { mem.planOf = {}; saveMem(); log('plan slots forgotten'); }
+        if (a === 'resetpos') { cfg.ui.x = cfg.ui.y = null; saveCfg(); this.place(); }
+        this.render(a !== 'toggle' && a !== 'min' ? true : false);
+      });
+      // Drag by the header.
+      const hd = d.querySelector('.n-hd');
+      hd.addEventListener('mousedown', (e) => {
+        if (e.target.closest('button')) return;
+        const r = d.getBoundingClientRect(); const ox = e.clientX - r.left, oy = e.clientY - r.top;
+        const move = (ev) => { cfg.ui.x = ev.clientX - ox; cfg.ui.y = ev.clientY - oy; this.place(); };
+        const up = () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); saveCfg(); };
+        window.addEventListener('mousemove', move); window.addEventListener('mouseup', up);
+        e.preventDefault();
+      });
+      this.render(true);
+    },
+  };
+
+  // --------------------------------------------------------------- boot ----
+  const timers = [];
+  async function boot() {
+    await waitFor(() => S(), 120000);
+    sample();
+    ui.mount();
+    log('ready. phase=' + phase());
+    timers.push(setInterval(tick, cfg.tickMs), setInterval(sample, 15000), setInterval(() => ui.render(), 2000));
+  }
+  function forecast() {
+    const R = rates();
+    return { rates: R, members: party().members.map((m) => { const f = memberForecast(m, R); return { name: m.name, job: effJob(m), level: m.level, jobLevel: m.jobLevel, expPerHour: f.r.base, jobExpPerHour: f.r.job, nextLevelIn: fmtDur(f.etaLv), nextJobLevelIn: fmtDur(f.etaJob), next: f.next.text, nextIn: fmtDur(f.next.eta) }; }),
+      party: partyForecast(R), upNext: upNext().map((x) => ({ in: x.eta == null ? '-' : fmtDur(x.eta), what: x.text.replace(/<[^>]+>/g, '') })) };
+  }
+  if (window.NVA && window.NVA.stop) window.NVA.stop(); // re-injection replaces the old instance
+  window.NVA = {
+    state: S, phase, decideRoom, objectives, trackerLines, forecast, mapContext, talentPlan, mercWants, partyWants, planSlots, codex: () => codexSnap, lastRun, config: cfg, memory: mem, log: logLines, tick, propsWith, version: VERSION,
+    stop() { timers.forEach(clearInterval); const el = document.getElementById('nva-panel'); if (el) el.remove(); },
+  };
+  boot();
+})();
