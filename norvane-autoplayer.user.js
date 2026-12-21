@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.5.0
+// @version      1.5.1
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.5.0';
+  const VERSION = '1.5.1';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -1023,13 +1023,28 @@
   // 7. Map choice.
   const wipes = [];
   let lastAliveCount = null;
+  let lastExp = {};
   function trackWipes() {
     const f = fieldMembers(); const alive = f.filter((m) => m.alive).length;
-    if (lastAliveCount > 0 && alive === 0) {
-      const room = S().progress.roomId; wipes.push({ room, t: Date.now() });
+    // The game revives a wiped party within seconds, so a 4 s tick often never sees alive = 0.
+    // A death always costs exp, though: everyone in the field losing exp at the same level = a wipe.
+    const room = S().progress.roomId;
+    const prev = lastExp; lastExp = {};
+    for (const m of f) lastExp[m.id] = { lv: m.level, exp: m.exp, room };
+    const lost = f.length > 0 && f.every((m) => { const o = prev[m.id]; return o && o.room === room && o.lv === m.level && m.exp < o.exp; });
+    const last = wipes[wipes.length - 1];
+    if (((lastAliveCount > 0 && alive === 0) || lost) && !(last && Date.now() - last.t < 15000)) {
+      wipes.push({ room, t: Date.now() });
       const recent = wipes.filter((w) => w.room === room && Date.now() - w.t < 15 * 60000).length;
       log(`wipe on ${room} (${recent} in 15 min)`);
-      if (recent >= 2) { mem.banned[room] = Date.now() + 30 * 60000; saveMem(); log(`map: ${room} benched for 30 min`); }
+      if (recent >= 2) {
+        // Each repeat bench of the same map within 3 h doubles: 30 min, 1 h, 2 h, 4 h.
+        mem.benchHist = mem.benchHist || {};
+        const hist = (mem.benchHist[room] || []).filter((t) => Date.now() - t < 3 * 3600e3);
+        hist.push(Date.now()); mem.benchHist[room] = hist;
+        const min = 30 * 2 ** Math.min(3, hist.length - 1);
+        mem.banned[room] = Date.now() + min * 60000; saveMem(); log(`map: ${room} benched for ${min} min`);
+      }
     }
     lastAliveCount = alive;
   }
