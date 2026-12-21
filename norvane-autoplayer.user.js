@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.3.0
+// @version      1.4.0
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.3.0';
+  const VERSION = '1.4.0';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -126,21 +126,24 @@
   // Party slot prices (slot number -> zeny). Some saves open slots through NPC requests instead.
   const SLOT_COST = { 2: 1e5, 3: 6e5, 4: 25e5, 5: 5e6, 6: 8e6 };
 
-  // Ultimate long-term party, in FIELD PRIORITY order: with N field slots, the first N hunt.
-  // Decoded from the game: Storm Gust hits radius 4.5 and Meteor 3.5, every other area skill
-  // (Bowling Bash, Arrow Shower, Magnus, Lord of Vermilion, Grand Cross) radius 1.5 => Storm Gust
-  // covers 9x the area, and freezes. Puller mode stacks the pack on the tank, so 4 Wizards clear
-  // it; the Crusader (VIT tank, Provoke, Auto Guard) holds it; the Priest (Kyrie, Magnificat,
-  // Gloria, Heal) keeps everyone up. 4 casters also make each Caster-star talent level worth 2%.
+  // Long-term party, in FIELD PRIORITY order: with N field slots, the first N hunt.
+  // Measured on a real save (Thief Bug Nest, 4 slots, ~2.3 min each):
+  //   Swordsman + Mage 30 + Mage 24 + Acolyte, Together ......  76 kills/min (mages 5-8k dmg/min)
+  //   Swordsman + Archer 33 + Archer 27 + Acolyte, Together ... 123 kills/min (archers 21-23k dmg/min)
+  //   same archers, Puller mode ............................... 105 kills/min
+  // Discord (Dec 2026): basic-attack builds lead; Sniper rated A/S-tier farmer; a top farm party is
+  // Trapper Sniper + AoE High Wizard + Whitesmith; Paladin + Priest + damage is the standard core.
   // Total gear drops per kill are fixed per map, so stacking one class line costs no gear.
   // Characters are matched by class (highest level first); missing ones are created; the rest
   // go to the bench when a plan character needs the seat.
-  const PLAN_VERSION = 4;
-  const WIZARD = { first: 'mage', second: 'wizard', b1: 'mage_firewall', b2: 'wizard_b', bT: 'high_wizard', role: 'AoE: Storm Gust' };
+  const PLAN_VERSION = 5;
+  const HUNTER = { first: 'archer', second: 'hunter', b1: 'archer_double', b2: 'hunter_alt', bT: 'sniper', role: 'damage: Double Strafe / Arrow Shower, then falcon + traps' };
   const DEFAULT_PLAN = [
-    { first: 'swordsman', second: 'crusader', b1: 'swordsman_vit', b2: 'crusader_b', bT: 'paladin', role: 'tank / puller', tank: true },
+    { first: 'swordsman', second: 'crusader', b1: 'swordsman_vit', b2: 'crusader_b', bT: 'paladin', role: 'tank', tank: true },
     { first: 'acolyte', second: 'priest', b1: 'acolyte_suporte', b2: 'priest_b', bT: 'high_priest', role: 'healer / buffs' },
-    { ...WIZARD }, { ...WIZARD }, { ...WIZARD }, { ...WIZARD },
+    { ...HUNTER }, { ...HUNTER },
+    { first: 'mage', second: 'wizard', b1: 'mage_firewall', b2: 'wizard_b', bT: 'high_wizard', role: 'AoE (5th slot)' },
+    { first: 'merchant', second: 'blacksmith', b1: 'merchant_economia', b2: 'blacksmith_alt', bT: 'whitesmith', role: 'zeny / drops (6th slot)' },
   ];
 
   const DEFAULTS = {
@@ -168,7 +171,7 @@
     planVersion: PLAN_VERSION,
     zenyReserve: 50000,     // talents, Codex tiers and the mercenary never spend below this
     mercMaxShare: 0.10,     // hire "just in case" only when she costs under this share of net zeny/h
-    huntMode: 'puxar',      // 'espalhado' (spread) | 'junto' (together) | 'puxar' (puller)
+    huntMode: 'junto',      // 'espalhado' (spread) | 'junto' (together) | 'puxar' (puller); Together measured best for archers
     mapMode: 'auto',        // 'auto' | 'exp' | 'gear' | 'manual'
     manualRoom: '',
     levelAbove: 3,          // allow maps up to this many levels above the party average
@@ -189,7 +192,7 @@
   const saveMem = () => localStorage.setItem(LS_MEM, JSON.stringify(mem));
   // A saved plan from an older version is replaced by the new default, and slot assignments are redone.
   const storedPlanVersion = (() => { try { return JSON.parse(localStorage.getItem(LS_KEY) || '{}').planVersion; } catch { return undefined; } })();
-  if (storedPlanVersion !== PLAN_VERSION) { cfg.plan = structuredClone(DEFAULT_PLAN); cfg.planVersion = PLAN_VERSION; mem.planOf = {}; saveCfg(); saveMem(); }
+  if (storedPlanVersion !== PLAN_VERSION) { cfg.plan = structuredClone(DEFAULT_PLAN); cfg.planVersion = PLAN_VERSION; cfg.huntMode = DEFAULTS.huntMode; mem.planOf = {}; saveCfg(); saveMem(); }
 
   // ----------------------------------------------------------------- log ---
   const logLines = [];
@@ -477,7 +480,6 @@
     mage: [['mg_thunderstorm', 2], ['mg_fireball', 2], ['BOLT', 0]],
     wizard: [['hw_gravitation', 3], ['wz_stormgust', 2], ['wz_vermilion', 3], ['wz_meteor', 3], ['wz_heavendrive', 2],
       ['mg_thunderstorm', 2], ['hw_napalmvulcan', 0], ['BOLT', 0], ['wz_jupitel', 0], ['wz_earthspike', 0]],
-    swordsman: [['sw_magnum_break', 2], ['sw_bash', 0]],
     crusader: [['cr_grandcross', 2], ['cr_holycross', 0], ['sw_bash', 0]],
     knight: [['kn_bowlingbash', 2], ['kn_brandishspear', 2], ['sw_bash', 0]],
     priest: [['pr_magnus', 3]],
