@@ -151,6 +151,7 @@
       quests: true,      // start/claim quests, turn in trials, dailies, requests
       jobs: true,        // job change at Job 10, second class at Job 50, rebirth trial at 99/50
       builds: true,      // pick builds per plan (the build then spends stat/skill points)
+      skills: true,      // mobbing rotations: AoE first with min-target thresholds, priority mode, support slots
       equip: true,       // "equip best" for each character
       sell: true,        // sell surplus gear up to your auto-sell rarity
       collect: true,     // collect storage (boss drops) and patch gifts
@@ -456,6 +457,127 @@
       await closeModals();
       if (prevActive) await selectMember(prevActive);
       return; // one per tick
+    }
+  }
+
+  // 3b. Skill settings for mobbing (decoded from the combat engine):
+  //  * Rotation runs in "priority" mode: each cast, the first entry whose conditions pass is used.
+  //  * minTargets N = only cast when N+ monsters stand within 2 cells of the target (self-centred
+  //    skills: of the caster). Puller mode brings packs of up to 4, so big AoEs wait for 2-3.
+  //  * Real AoE radius = the skill's splash: Lord of Vermilion 6, Storm Gust 4, Meteor 3, Fire Ball /
+  //    Thunderstorm / Heaven's Drive / Magnum Break / Grand Cross 2.
+  //  * Damage per SP per target (Lv 10): Storm Gust 0.24 (+freeze, stops the pack hitting the tank),
+  //    Fire Bolt 0.35 (single), Lord of Vermilion 0.15 (but radius 6), Thunderstorm 0.14, Meteor 0.14.
+  //  * Single-target fillers skip a monster the basic attack kills anyway (saves SP).
+  //  * Fire Wall / Quagmire / Energy Coat / Provoke / Kyrie ... are support slots: Fire Wall goes up by
+  //    itself when a monster walks at a caster (between 1 and 7 cells), so it only needs to be slotted.
+  // Entries: [skillId, minTargets]; 0 = single-target filler. Only learned skills are used, in order.
+  const BOLTS = ['mg_firebolt', 'mg_coldbolt', 'mg_lightningbolt'];
+  const MOB_ROTATION = {
+    mage: [['mg_thunderstorm', 2], ['mg_fireball', 2], ['BOLT', 0]],
+    wizard: [['hw_gravitation', 3], ['wz_stormgust', 2], ['wz_vermilion', 3], ['wz_meteor', 3], ['wz_heavendrive', 2],
+      ['mg_thunderstorm', 2], ['hw_napalmvulcan', 0], ['BOLT', 0], ['wz_jupitel', 0], ['wz_earthspike', 0]],
+    swordsman: [['sw_magnum_break', 2], ['sw_bash', 0]],
+    crusader: [['cr_grandcross', 2], ['cr_holycross', 0], ['sw_bash', 0]],
+    knight: [['kn_bowlingbash', 2], ['kn_brandishspear', 2], ['sw_bash', 0]],
+    priest: [['pr_magnus', 3]],
+  };
+  const MOB_SUPPORT = {
+    mage: ['mg_firewall', 'mg_mana_shield'],
+    wizard: ['mg_firewall', 'wz_quagmire', 'mg_mana_shield'],
+    swordsman: ['sw_provoke', 'sw_endure'],
+    crusader: ['sw_provoke', 'cr_autoguard', 'sw_endure'],
+    acolyte: ['al_heal', 'al_blessing', 'al_incagi', 'al_angelus'],
+    priest: ['al_heal', 'pr_kyrie', 'pr_magnificat', 'pr_suffragium', 'pr_gloria', 'pr_impositio', 'al_blessing', 'al_incagi', 'all_resurrection'],
+  };
+  const MAX_STEPS = 5; // 6 rotation entries, one is kept by the game for the basic attack
+  const knows = (m, id) => ((m.skillLevels || {})[id] || 0) > 0;
+  function wantedRotation(m) {
+    const prof = MOB_ROTATION[m.jobId]; if (!prof) return null;
+    const out = [];
+    for (const [id0, min] of prof) {
+      const id = id0 === 'BOLT' ? BOLTS.find((b) => knows(m, b)) : id0;
+      if (!id || !knows(m, id) || out.some((e) => e.id === id)) continue;
+      out.push({ id, min });
+      if (out.length >= MAX_STEPS) break;
+    }
+    return out.length ? out : null;
+  }
+  // The game keeps the basic attack as the last rotation entry; window indexes skip it (blanks count).
+  const basicOf = (m) => (mem.basicSkill || {})[m.jobId];
+  const slotsOf = (m) => ((m.loadout || {}).rotation || []).filter((e) => e.noSlot || e.skillId !== basicOf(m));
+  function skillsDiff(m) {
+    const want = wantedRotation(m); const lo = m.loadout || {};
+    const why = [];
+    if (want) {
+      const steps = slotsOf(m).filter((e) => e.skillId);
+      const good = steps.length === want.length && want.every((w, i) => {
+        const e = steps[i]; if (!e || e.skillId !== w.id || e.enabled === false) return false;
+        return (w.min > 1 ? e.minTargets === w.min : (e.minTargets || 1) <= 1) && (w.min === 0 ? e.skipIfBasicKills === true : !e.skipIfBasicKills);
+      });
+      if (!good) why.push('rotation');
+      if (lo.rotationMode === 'cycle') why.push('mode');
+    }
+    const sup = (MOB_SUPPORT[m.jobId] || []).filter((id) => knows(m, id));
+    const slots = lo.supportSlots || lo.selectedSkillIds || [];
+    const disabled = lo.disabledSkillIds || [];
+    if (sup.some((id) => !slots.includes(id) || disabled.includes(id))) why.push('support');
+    return { want, sup, why };
+  }
+  async function taskSkills() {
+    if (!due('skills', 60000) || anyModalOpen() || userBusy()) return;
+    const p = party();
+    for (const m of p.members) {
+      const d = skillsDiff(m);
+      if (!d.why.length) continue;
+      const tryKey = m.id + ':' + JSON.stringify(d.want) + d.sup.join(',');
+      mem.skillsTried = mem.skillsTried || {};
+      if ((mem.skillsTried[tryKey] || 0) > Date.now() - 30 * 60000) continue;
+      mem.skillsTried[tryKey] = Date.now(); saveMem();
+      const prevActive = p.activeId;
+      await selectMember(m.id);
+      const open = firstProps('onAbrirRotacao');
+      if (!open) { log('skills: combat window not reachable'); return; }
+      open.onAbrirRotacao();
+      let w = await waitFor(() => firstProps('onSetStep'), 1500);
+      if (!w) { log('skills: combat window did not open'); await closeModals(); return; }
+      if (w.aba && w.aba !== 'cacada' && w.onAbaChange) { w.onAbaChange('cacada'); await sleep(250); }
+      const jb = w.job || {}; const basic = (jb.skills || []).find((k) => (k.kind === 'damage' || k.kind === 'damage_aoe') && k.maxLevel === undefined && !(k.spCost > 0));
+      mem.basicSkill = mem.basicSkill || {}; if (basic && mem.basicSkill[m.jobId] !== basic.id) { mem.basicSkill[m.jobId] = basic.id; saveMem(); }
+      const me = () => party().members.find((x) => x.id === m.id) || m;
+      const W = () => firstProps('onSetStep') || w;
+      const done = [];
+      if (d.want && d.why.some((x) => x === 'rotation' || x === 'mode')) {
+        if (me().loadout.rotationMode === 'cycle') { W().onSetMode('priority'); await sleep(150); }
+        for (let i = 0; i < d.want.length; i++) {
+          const st = slotsOf(me());
+          if (!st[i] || st[i].skillId !== d.want[i].id) { W().onSetStep(i, d.want[i].id); await sleep(150); }
+          const mt = d.want[i].min > 1 ? d.want[i].min : undefined;
+          W().onPatch(i, { enabled: true, minTargets: mt, skipIfBasicKills: d.want[i].min === 0 }); await sleep(120);
+        }
+        const st = slotsOf(me());
+        for (let i = st.length - 1; i >= d.want.length; i--) if (st[i].skillId) { W().onRemove(i); await sleep(150); }
+        done.push(d.want.map((x) => x.id.replace(/^[a-z]+_/, '') + (x.min > 1 ? ' ' + x.min + '+' : '')).join(' > '));
+      }
+      if (d.why.includes('support')) {
+        const lo = me().loadout; const dis = lo.disabledSkillIds || [];
+        for (const id of d.sup) {
+          if (dis.includes(id) && W().onToggleSupport) { W().onToggleSupport(id); await sleep(120); }
+          const slots = me().loadout.supportSlots || [];
+          if (slots.includes(id)) continue;
+          const free = slots.indexOf('');
+          if (free >= 0) W().onSetSupportSlot(free, id);
+          else if (W().onNovoSupportSlot) { W().onNovoSupportSlot(); await sleep(150); W().onSetSupportSlot((me().loadout.supportSlots || []).length - 1, id); }
+          await sleep(150);
+        }
+        done.push('support: ' + d.sup.map((x) => x.replace(/^[a-z]+_/, '')).join(', '));
+      }
+      const after = skillsDiff(me());
+      log(`skills: ${m.name} (${m.jobId}) ${done.join(' | ')}${after.why.length ? ' — still differs: ' + after.why.join(', ') : ' ok'}`);
+      if (!after.why.length) delete mem.skillsTried[tryKey];
+      await closeModals();
+      if (prevActive) await selectMember(prevActive);
+      return; // one character per run
     }
   }
 
@@ -1070,6 +1192,7 @@
       doing = 'quests'; if (F.quests) await taskQuests();
       doing = 'job changes'; if (F.jobs) await taskJobs();
       doing = 'builds'; if (F.builds) await taskBuilds();
+      doing = 'skill settings'; if (F.skills) await taskSkills();
       doing = 'equipment'; if (F.equip) await taskEquip();
       doing = 'selling'; if (F.sell) await taskSell();
       doing = 'collecting'; if (F.collect) await taskCollect();
@@ -1247,7 +1370,7 @@
   }
 
   // What the script will do next, soonest first. eta null = informational.
-  const INTERVAL = { equip: 90e3, sell: 180e3, storage: 300e3, mail: 900e3, questWindow: 120e3, party: 60e3, codex: 600e3, talents: 120e3 };
+  const INTERVAL = { equip: 90e3, sell: 180e3, storage: 300e3, mail: 900e3, questWindow: 120e3, party: 60e3, codex: 600e3, talents: 120e3, skills: 60e3 };
   const nextRun = (name) => Math.max(0, (lastRun[name] || 0) + INTERVAL[name] - Date.now());
   function upNext() {
     const out = []; const F = cfg.features; const now = Date.now();
@@ -1280,6 +1403,7 @@
       const tgt = m.jobId === pl.first ? pl.b1 : m.jobId === pl.second ? ((m.renascido && pl.bT) || pl.b2) : null;
       if (tgt && m.buildId !== tgt && (mem.buildTried || {})[m.id + ':' + key(m)] !== tgt) { const c = buildSwapCost(m); out.push({ eta: c && p.zeny - c < cfg.zenyReserve ? null : 0, text: `${esc(m.name)}: build ${esc(m.buildId || '-')} → <b>${esc(tgt)}</b> (${c ? fmtN(c) + ' z' : 'free'}; sets its skills)` }); }
     }
+    if (F.skills) for (const m of p.members) { const d = skillsDiff(m); if (d.why.length) out.push({ eta: nextRun('skills'), text: `${esc(m.name)}: set skills (${d.why.join(', ')})${d.want ? ': ' + d.want.map((x) => esc(x.id.replace(/^[a-z]+_/, '')) + (x.min > 1 ? ' ' + x.min + '+' : '')).join(' &gt; ') : ''}` }); }
     if (w.wantCreate) { const s0 = w.missing[0]; out.push({ eta: nextRun('party'), text: `Create a new character for plan slot ${s0.i + 1}: <b>${title(s0.pl.first)} → ${title(s0.pl.second)}</b>` }); }
     else if (F.create && w.missing.length && !w.freeField) out.push({ eta: null, text: `${w.missing.length} plan character${w.missing.length > 1 ? 's' : ''} missing; waiting for a free field slot` });
     const mc = mercWants();
@@ -1352,6 +1476,7 @@
     popups: 'Click through NPC dialogs, promotion scenes, tutorial tips',
     quests: 'Start/claim quests, turn in trials, dailies and requests',
     jobs: 'Start class trials at Job 10 / 50 and rebirth at 99/50',
+    skills: 'Set each fighter\'s rotation for mobbing: big AoE first and only on 2-3+ monsters, cheap single-target filler last, priority mode; keep Fire Wall / Provoke / Kyrie / Magnificat... in support slots',
     builds: "Keep plan characters on the plan's build; the build sets stats, skills and rotation (free to Lv 20, then Lv × 1,500 z)",
     equip: '"Equip best" on every character every 90 s',
     sell: 'Sell surplus gear up to your auto-sell rarity every 3 min',
@@ -1472,10 +1597,12 @@
       const st = (n, txt) => `<span class="n-stage ${stage === n ? 'n-now' : stage > n ? 'n-done' : ''}">${txt}</span>`;
       const tgt = m && (m.jobId === pl.first ? pl.b1 : m.jobId === pl.second ? ((m.renascido && pl.bT) || pl.b2) : null);
       const bld = !m ? '' : tgt && m.buildId && m.buildId !== tgt ? ` · <span class="n-warn">build ${esc(m.buildId)} → ${esc(tgt)}</span>` : m.buildId ? ` · <span class="n-dim">${esc(m.buildId)}</span>` : '';
+      const sk = m && cfg.features.skills ? skillsDiff(m) : null;
+      const skl = sk && (sk.want || sk.sup.length) ? `<div class="n-dim" style="margin-top:3px">skills${sk.why.length ? ' <span class="n-warn">(will set)</span>' : ' <span class="n-good">ok</span>'}: ${(sk.want || []).map((x) => esc(x.id.replace(/^[a-z]+_/, '')) + (x.min > 1 ? ' <small>' + x.min + '+</small>' : '')).join(' › ') || '-'}${sk.sup.length ? ' · support: ' + sk.sup.map((x) => esc(x.replace(/^[a-z]+_/, ''))).join(', ') : ''}</div>` : '';
       const seat = m ? (fieldMembers().some((x) => x.id === m.id) ? ' <span class="n-good">field</span>' : ' <span class="n-warn">bench</span>') : '';
       h += `<div class="n-card"><div class="n-hdr"><b>${i + 1}. ${title(pl.second)}</b><span class="n-dim">${esc(pl.role)} · ${LINE_LABEL[LINE_OF[pl.first]]} gear</span>
         <span style="margin-left:auto">${m ? esc(m.name) + ` (Lv ${m.level}/${m.jobLevel})` + seat + bld : `<span class="n-dim">missing: ${i < p.slots ? 'created next' : 'created when a field slot frees'}</span>`}</span></div>
-        ${st(0, 'Novice')} → ${st(1, `${title(pl.first)} <small>${esc(pl.b1)}</small>`)} → ${st(2, `${title(pl.second)} <small>${esc(pl.b2)}</small>`)} → ${st(3, `${title(REBIRTH[pl.second])} <small>${esc(pl.bT)}</small>`)}</div>`;
+        ${st(0, 'Novice')} → ${st(1, `${title(pl.first)} <small>${esc(pl.b1)}</small>`)} → ${st(2, `${title(pl.second)} <small>${esc(pl.b2)}</small>`)} → ${st(3, `${title(REBIRTH[pl.second])} <small>${esc(pl.bT)}</small>`)}${skl}</div>`;
     });
     const off = p.members.filter((m) => mem.planOf[m.id] === undefined);
     if (off.length) h += '<h4>Not in plan (left to you)</h4>' + off.map((m) => rowT('', `${esc(m.name)} · ${jobLabel(m)} ${m.level}/${m.jobLevel}`)).join('');
@@ -1651,7 +1778,7 @@
   }
   if (window.NVA && window.NVA.stop) window.NVA.stop(); // re-injection replaces the old instance
   window.NVA = {
-    state: S, phase, decideRoom, objectives, trackerLines, forecast, mapContext, talentPlan, mercWants, partyWants, planSlots, codex: () => codexSnap, lastRun, config: cfg, memory: mem, log: logLines, tick, propsWith, version: VERSION,
+    state: S, phase, decideRoom, objectives, trackerLines, forecast, mapContext, talentPlan, mercWants, partyWants, planSlots, skillsDiff, wantedRotation, codex: () => codexSnap, lastRun, config: cfg, memory: mem, log: logLines, tick, propsWith, version: VERSION,
     stop() { timers.forEach(clearInterval); const el = document.getElementById('nva-panel'); if (el) el.remove(); },
   };
   boot();
