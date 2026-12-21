@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.2.1
+// @version      1.3.0
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.2.1';
+  const VERSION = '1.3.0';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -126,17 +126,21 @@
   // Party slot prices (slot number -> zeny). Some saves open slots through NPC requests instead.
   const SLOT_COST = { 2: 1e5, 3: 6e5, 4: 25e5, 5: 5e6, 6: 8e6 };
 
-  // Recommended party, in the order missing characters are created and join the field.
-  // Built around two archers: hunters bring single-target damage; the party adds a healer,
-  // a tank/puller and two AoE casters. The mercenary covers healing until the priest is ready.
-  const PLAN_VERSION = 2;
+  // Ultimate long-term party, in FIELD PRIORITY order: with N field slots, the first N hunt.
+  // Decoded from the game: Storm Gust hits radius 4.5 and Meteor 3.5, every other area skill
+  // (Bowling Bash, Arrow Shower, Magnus, Lord of Vermilion, Grand Cross) radius 1.5 => Storm Gust
+  // covers 9x the area, and freezes. Puller mode stacks the pack on the tank, so 4 Wizards clear
+  // it; the Crusader (VIT tank, Provoke, Auto Guard) holds it; the Priest (Kyrie, Magnificat,
+  // Gloria, Heal) keeps everyone up. 4 casters also make each Caster-star talent level worth 2%.
+  // Total gear drops per kill are fixed per map, so stacking one class line costs no gear.
+  // Characters are matched by class (highest level first); missing ones are created; the rest
+  // go to the bench when a plan character needs the seat.
+  const PLAN_VERSION = 4;
+  const WIZARD = { first: 'mage', second: 'wizard', b1: 'mage_firewall', b2: 'wizard_b', bT: 'high_wizard', role: 'AoE: Storm Gust' };
   const DEFAULT_PLAN = [
-    { first: 'archer', second: 'hunter', b1: 'archer_area', b2: 'hunter_alt', bT: 'sniper', role: 'falcon / AoE DPS' },
-    { first: 'archer', second: 'hunter', b1: 'archer_double', b2: 'hunter_b', bT: 'sniper', role: 'single-target DPS' },
-    { first: 'acolyte', second: 'priest', b1: 'acolyte_suporte', b2: 'priest_b', bT: 'high_priest', role: 'healer' },
-    { first: 'swordsman', second: 'crusader', b1: 'swordsman_vit', b2: 'crusader_b', bT: 'paladin', role: 'tank / puller' },
-    { first: 'mage', second: 'wizard', b1: 'mage_firewall', b2: 'wizard_b', bT: 'high_wizard', role: 'AoE' },
-    { first: 'mage', second: 'wizard', b1: 'mage_elemental', b2: 'wizard_b', bT: 'high_wizard', role: 'AoE' },
+    { first: 'swordsman', second: 'crusader', b1: 'swordsman_vit', b2: 'crusader_b', bT: 'paladin', role: 'tank / puller', tank: true },
+    { first: 'acolyte', second: 'priest', b1: 'acolyte_suporte', b2: 'priest_b', bT: 'high_priest', role: 'healer / buffs' },
+    { ...WIZARD }, { ...WIZARD }, { ...WIZARD }, { ...WIZARD },
   ];
 
   const DEFAULTS = {
@@ -151,7 +155,8 @@
       sell: true,        // sell surplus gear up to your auto-sell rarity
       collect: true,     // collect storage (boss drops) and patch gifts
       map: true,         // pick and switch hunting maps
-      create: true,      // create the plan's missing characters and move bench characters into free field slots
+      create: true,      // create the plan's missing characters
+      lineup: true,      // field = plan characters by priority; others go to the bench when a plan character needs the seat
       leader: true,      // a character far behind leads (65% exp) and the party hunts its best leveling map
       huntMode: true,    // set party hunting mode
       mercenary: true,   // hire the mercenary healer when the party needs her
@@ -308,16 +313,33 @@
     }
     return n;
   }
-  function planFor(m) {
-    if (mem.planOf[m.id] !== undefined) return cfg.plan[mem.planOf[m.id]] || null;
-    // Assign: match an existing class to an unused plan slot, else first unused slot.
+  // Match characters to plan slots (sticky once set). Per free slot, best candidate first:
+  // already that second class > still that first class > anyone of that class line;
+  // ties go to the highest level. Novices then take the remaining slots in plan order.
+  // Characters left over are "outside the plan" and kept as the player set them up.
+  function assignPlan() {
+    const p = party();
+    const ids = new Set(p.members.map((m) => String(m.id)));
+    for (const id of Object.keys(mem.planOf)) if (!ids.has(id)) delete mem.planOf[id];
     const used = new Set(Object.values(mem.planOf));
-    const fj = firstJobOf(m.jobId);
-    let idx = cfg.plan.findIndex((p, i) => !used.has(i) && m.jobId !== 'novice' && (p.first === fj || p.second === m.jobId));
-    if (idx < 0 && m.jobId === 'novice') idx = cfg.plan.findIndex((p, i) => !used.has(i));
-    if (idx < 0) return null; // character outside the plan: left as the player set it up
-    mem.planOf[m.id] = idx; saveMem();
-    return cfg.plan[idx];
+    const free = () => p.members.filter((m) => mem.planOf[m.id] === undefined);
+    const byLevel = (a, b) => b.level - a.level || b.jobLevel - a.jobLevel;
+    let changed = false;
+    const fill = (test) => cfg.plan.forEach((pl, i) => {
+      if (used.has(i)) return;
+      const c = free().filter((m) => test(m, pl)).sort(byLevel)[0];
+      if (c) { mem.planOf[c.id] = i; used.add(i); changed = true; }
+    });
+    fill((m, pl) => m.jobId === pl.second);
+    fill((m, pl) => m.jobId === pl.first);
+    fill((m, pl) => m.jobId !== 'novice' && firstJobOf(m.jobId) === pl.first);
+    fill((m) => m.jobId === 'novice');
+    if (changed) saveMem();
+  }
+  function planFor(m) {
+    if (mem.planOf[m.id] === undefined) assignPlan();
+    const i = mem.planOf[m.id];
+    return i === undefined ? null : cfg.plan[i] || null;
   }
   const SECOND_TO_FIRST = { knight: 'swordsman', crusader: 'swordsman', wizard: 'mage', sage: 'mage', hunter: 'archer', bard: 'archer', dancer: 'archer', priest: 'acolyte', monk: 'acolyte', blacksmith: 'merchant', alchemist: 'merchant', assassin: 'thief', rogue: 'thief' };
   const firstJobOf = (j) => SECOND_TO_FIRST[j] || j;
@@ -388,6 +410,9 @@
   }
 
   const key = (m) => m.jobId + (m.renascido ? '+T' : '');
+  // Build change price (decoded): free up to Lv 20 and once after that; then Lv x 1,500 zeny
+  // (a "reset" gift is used first when the player has one).
+  const buildSwapCost = (m) => (m.level <= 20 || !m.trocaGratisUsada || ((party().presentes || {}).resets || 0) > 0 ? 0 : m.level * 1500);
   // 3. Builds: a character with no build picked gets the plan's build (points then spend themselves).
   async function taskBuilds() {
     const p = party();
@@ -399,27 +424,35 @@
     }
     for (const m of p.members) {
       const pl = planFor(m);
-      let want = null;
-      if (m.escolhaDeBuildPendente) want = m.jobId === 'novice' ? 'novice_inicio' : pl && (isSecond(m.jobId) ? (m.renascido && pl.bT) || pl.b2 : pl.b1);
-      else if (m.buildId && pl && Date.now() - (mem.promotedAt[m.id] || 0) < 3600e3) {
-        // Right after a promotion the first build change is free: move from the old-class build to the plan's.
-        const target = isSecond(m.jobId) ? ((m.renascido && pl.bT) || pl.b2) : (m.jobId !== 'novice' ? pl.b1 : null);
-        if (target && m.buildId !== target && (m.buildId === pl.b1 || m.buildId === 'novice_inicio' || m.buildId === pl.b2) && mem.buildTried[m.id + ':' + key(m)] !== target) want = target;
+      let want = null; let align = false; let cost = 0;
+      // The plan's build for the class this character is in now (null: not the plan's class).
+      const target = pl && (m.jobId === pl.first ? pl.b1 : m.jobId === pl.second ? ((m.renascido && pl.bT) || pl.b2) : null);
+      if (m.escolhaDeBuildPendente) want = m.jobId === 'novice' ? 'novice_inicio' : target || (pl && (isSecond(m.jobId) ? (m.renascido && pl.bT) || pl.b2 : pl.b1));
+      else if (target && m.buildId !== target && mem.buildTried[m.id + ':' + key(m)] !== target) {
+        // A plan character on another build is moved to the plan's build: that also resets its skill
+        // rotation and support skills to the build's. Free up to Lv 20 and once after; then Lv x 1,500 zeny.
+        cost = buildSwapCost(m);
+        if (cost === 0 || party().zeny - cost >= cfg.zenyReserve) { want = target; align = true; }
       }
       if (!want || anyModalOpen() || userBusy()) continue;
       mem.buildTried[m.id + ':' + key(m)] = want; saveMem();
       const prevActive = p.activeId;
       await selectMember(m.id);
-      click($('[data-guia=botao-status]'));
+      // "stats" lives inside the "character" drawer at the top of the screen: open the drawer first.
+      if (!visible($('[data-guia=botao-status]'))) { const d = $('[data-guia=personagem]'); click(d && (d.querySelector('button') || d)); await waitFor(() => visible($('[data-guia=botao-status]')), 1200); }
+      const st = $('[data-guia=botao-status]');
+      click(st && (st.tagName === 'BUTTON' ? st : st.querySelector('button') || st));
       await waitFor(() => firstProps('onSelectBuild'), 1500);
       const sb = firstProps('onSelectBuild');
       let ok = false;
       if (sb) {
         const all = sb.builds || {};
-        if (!all[want] || (all[want].jobId && all[want].jobId !== m.jobId)) { const alt = Object.values(all).find((b) => b.jobId === m.jobId && (!b.soRenascido || m.renascido)); want = alt ? alt.id : want; }
-        ok = sb.onSelectBuild(want);
+        const bad = !all[want] || (all[want].jobId && all[want].jobId !== m.jobId);
+        if (bad && !align) { const alt = Object.values(all).find((b) => b.jobId === m.jobId && (!b.soRenascido || m.renascido)); want = alt ? alt.id : want; }
+        if (!(bad && align)) ok = sb.onSelectBuild(want);
+        if (ok && align) spent += cost;
       }
-      log(`build: ${m.name} (${m.jobId}) -> ${want} ${ok ? 'ok' : 'refused (cost or not available)'}`);
+      log(`build: ${m.name} (${m.jobId}) ${m.buildId || '-'} -> ${want}${align ? ` (plan build${cost ? ', ' + fmtN(cost) + ' z' : ', free'})` : ''} ${ok ? 'ok' : 'refused (cost or not available)'}`);
       await closeModals();
       if (prevActive) await selectMember(prevActive);
       return; // one per tick
@@ -510,19 +543,39 @@
     const slots = planSlots();
     const missing = slots.filter((s) => !s.m);
     const freeField = field.length < p.slots;
-    // Bench characters get no exp: a plan character on the bench takes a free field slot first.
-    const benched = slots.filter((s) => s.m && !inField.has(s.m.id)).map((s) => s.m);
-    const wantField = cfg.features.create && freeField && benched.length ? benched[0] : null;
-    // A new character joins the field by itself when there is room; never create one for the bench.
-    const wantCreate = cfg.features.create && freeField && !wantField && missing.length > 0
-      && p.members.length < rosterCap(p) && p.members.some((m) => m.jobId !== 'novice');
+    const canCreate = cfg.features.create && missing.length > 0 && p.members.length < rosterCap(p) && p.members.some((m) => m.jobId !== 'novice');
+    // Seats in plan priority. The first missing plan character holds a seat only if it can be created.
+    const seats = [];
+    for (const s of slots) { if (s.m) seats.push(s.m); else if (canCreate && !seats.includes('new')) seats.push('new'); }
+    const want = seats.slice(0, p.slots);
+    // Leftover seats go to characters outside the plan (highest level first): extra hunters cost no exp.
+    for (const m of p.members.filter((x) => mem.planOf[x.id] === undefined).sort((a, b) => b.level - a.level)) if (want.length < p.slots) want.push(m);
+    const wantIds = new Set(want.filter((x) => x !== 'new').map((m) => m.id));
+    // Bench order: outside the plan (lowest level first), then plan characters from the bottom of the plan.
+    const rank = (m) => (mem.planOf[m.id] === undefined ? 1000 - m.level : mem.planOf[m.id]);
+    let toAdd = [], toBench = [], wantCreate = false;
+    if (cfg.features.lineup) {
+      toAdd = want.filter((x) => x !== 'new' && !inField.has(x.id));
+      wantCreate = want.includes('new');
+      const need = toAdd.length + (wantCreate ? 1 : 0) - (p.slots - field.length);
+      toBench = field.filter((m) => !wantIds.has(m.id)).sort((a, b) => rank(b) - rank(a)).slice(0, Math.max(0, need));
+    } else {
+      // Without lineup: only fill free seats, never bench anyone.
+      const benched = slots.filter((s) => s.m && !inField.has(s.m.id)).map((s) => s.m);
+      toAdd = freeField && benched.length ? [benched[0]] : [];
+      wantCreate = canCreate && freeField && !toAdd.length;
+    }
+    const tank = (slots.find((s) => s.pl.tank) || {}).m;
+    const wantPuller = cfg.features.lineup && cfg.huntMode === 'puxar' && tank && tank.jobId !== 'novice'
+      && wantIds.has(tank.id) && field.length >= 2 && !tank.puxadorEscolhido ? tank : null;
+    const rosterFull = cfg.features.create && missing.length > 0 && p.members.length >= rosterCap(p);
     const lv = field.map((m) => m.level);
     const gap = Math.max(...lv) - Math.min(...lv);
     const low = field.slice().sort((a, b) => a.level - b.level)[0];
     const leaderMode = (p.expMode || 'igual') === 'nivelar';
     const wantLeader = cfg.features.leader && field.length > 1 && (gap >= cfg.catchUpGap ? !(leaderMode && p.leaderId === low.id) : (leaderMode && gap < 5));
     const wantMode = cfg.features.huntMode && field.length >= 3 && (p.modoDeCacada || 'junto') !== cfg.huntMode;
-    return { p, field, slots, missing, freeField, wantField, wantCreate, gap, low, leaderMode, wantLeader, wantMode };
+    return { p, field, slots, missing, freeField, want, toAdd, toBench, wantCreate, wantPuller, rosterFull, gap, low, leaderMode, wantLeader, wantMode };
   }
 
   // ---- mercenary healer ----
@@ -553,21 +606,29 @@
     if (anyModalOpen() || userBusy() || !due('party', 60000)) return;
     const w = partyWants();
     const merc = mercWants();
-    if (!w.wantCreate && !w.wantField && !w.wantLeader && !w.wantMode && !merc.want) return;
+    if (!w.wantCreate && !w.toAdd.length && !w.toBench.length && !w.wantPuller && !w.wantLeader && !w.wantMode && !merc.want) return;
     if (!(await openPartyWindow())) return;
-    const pw = firstProps('onSetModoDeCacada');
-    if (w.wantField) {
-      pw.onToggleHunting(w.wantField.id); await sleep(200);
-      log(`party: ${w.wantField.name} moved from the bench to the field${fieldMembers().some((m) => m.id === w.wantField.id) ? '' : ' (refused)'}`);
+    const pw = () => firstProps('onSetModoDeCacada');
+    const hunting = (id) => fieldMembers().some((m) => m.id === id);
+    // Lineup: bench first (frees seats), then seat the plan characters.
+    for (const m of w.toBench) {
+      pw().onToggleHunting(m.id); await sleep(200);
+      log(`party: ${m.name} to the bench${hunting(m.id) ? ' (refused)' : ''} (${mem.planOf[m.id] === undefined ? 'outside the plan' : 'lower plan priority'})`);
     }
-    if (w.wantMode) { pw.onSetModoDeCacada(cfg.huntMode); log('party: hunting mode -> ' + cfg.huntMode); await sleep(200); }
+    for (const m of w.toAdd) {
+      if (fieldMembers().length >= party().slots) break;
+      pw().onToggleHunting(m.id); await sleep(200);
+      log(`party: ${m.name} joins the field${hunting(m.id) ? '' : ' (refused)'}`);
+    }
+    if (w.wantPuller && pw().onEscolherPuxador) { pw().onEscolherPuxador(w.wantPuller.id); await sleep(150); log(`party: ${w.wantPuller.name} set as puller`); }
+    if (w.wantMode) { pw().onSetModoDeCacada(cfg.huntMode); log('party: hunting mode -> ' + cfg.huntMode); await sleep(200); }
     if (w.wantLeader) {
-      if (w.gap >= cfg.catchUpGap) { pw.onSetLeader(w.low.id); log(`party: ${w.low.name} leads (65% exp) to catch up, gap ${w.gap}`); }
-      else { pw.onSetLeader(w.p.leaderId); log('party: exp back to even split'); }
+      if (w.gap >= cfg.catchUpGap) { pw().onSetLeader(w.low.id); log(`party: ${w.low.name} leads (65% exp) to catch up, gap ${w.gap}`); }
+      else { pw().onSetLeader(w.p.leaderId); log('party: exp back to even split'); }
       await sleep(200);
     }
-    if (merc.want && pw.onContratarMercenaria) {
-      pw.onContratarMercenaria(merc.hours); await sleep(200);
+    if (merc.want && pw().onContratarMercenaria) {
+      pw().onContratarMercenaria(merc.hours); await sleep(200);
       const now = (party().mercenaria || {}).segundos || 0;
       if (now > merc.left) { spent += merc.hours * merc.perH; log(`mercenary: hired ${merc.hours} h for ${fmtN(merc.hours * merc.perH)} zeny (${merc.reason})`); }
       else log('mercenary: hire refused by the game');
@@ -1210,7 +1271,15 @@
       else if (d) out.push({ eta: null, text: `Stay on <b>${esc(roomName(cur))}</b>: ${esc(d.why)}` });
     }
     const w = partyWants();
-    if (w.wantField) out.push({ eta: nextRun('party'), text: `Move <b>${esc(w.wantField.name)}</b> from the bench to the free field slot` });
+    for (const m of w.toBench) out.push({ eta: nextRun('party'), text: `Bench <b>${esc(m.name)}</b> (${mem.planOf[m.id] === undefined ? 'outside the plan' : 'lower plan priority'})` });
+    for (const m of w.toAdd) out.push({ eta: nextRun('party'), text: `<b>${esc(m.name)}</b> joins the field (plan slot ${(mem.planOf[m.id] ?? -1) + 1 || '-'})` });
+    if (w.wantPuller) out.push({ eta: nextRun('party'), text: `Set <b>${esc(w.wantPuller.name)}</b> as puller` });
+    if (w.rosterFull) out.push({ eta: null, text: `<span class="n-warn">Roster full (${w.p.members.length}/${rosterCap(w.p)})</span>: ${w.missing.map((x) => title(x.pl.second)).join(', ')} can't be created until you buy a field slot or delete a character` });
+    if (F.builds) for (const m of p.members) {
+      const pl = planOfPeek(m); if (!pl || m.escolhaDeBuildPendente) continue;
+      const tgt = m.jobId === pl.first ? pl.b1 : m.jobId === pl.second ? ((m.renascido && pl.bT) || pl.b2) : null;
+      if (tgt && m.buildId !== tgt && (mem.buildTried || {})[m.id + ':' + key(m)] !== tgt) { const c = buildSwapCost(m); out.push({ eta: c && p.zeny - c < cfg.zenyReserve ? null : 0, text: `${esc(m.name)}: build ${esc(m.buildId || '-')} → <b>${esc(tgt)}</b> (${c ? fmtN(c) + ' z' : 'free'}; sets its skills)` }); }
+    }
     if (w.wantCreate) { const s0 = w.missing[0]; out.push({ eta: nextRun('party'), text: `Create a new character for plan slot ${s0.i + 1}: <b>${title(s0.pl.first)} → ${title(s0.pl.second)}</b>` }); }
     else if (F.create && w.missing.length && !w.freeField) out.push({ eta: null, text: `${w.missing.length} plan character${w.missing.length > 1 ? 's' : ''} missing; waiting for a free field slot` });
     const mc = mercWants();
@@ -1283,17 +1352,18 @@
     popups: 'Click through NPC dialogs, promotion scenes, tutorial tips',
     quests: 'Start/claim quests, turn in trials, dailies and requests',
     jobs: 'Start class trials at Job 10 / 50 and rebirth at 99/50',
-    builds: "Pick the plan's build (the game then spends points)",
+    builds: "Keep plan characters on the plan's build; the build sets stats, skills and rotation (free to Lv 20, then Lv × 1,500 z)",
     equip: '"Equip best" on every character every 90 s',
     sell: 'Sell surplus gear up to your auto-sell rarity every 3 min',
     collect: 'Collect storage (boss drops) and patch gifts',
     map: 'Choose and switch hunting maps',
-    create: 'Create the plan\'s missing characters and move bench characters into free field slots',
+    create: 'Create the plan\'s missing characters (one at a time, straight into the field)',
     leader: 'A character far behind leads (65% exp) on a map near its level',
     mercenary: 'Hire the mercenary healer when the field has no Heal, after wipes, or when cheap',
     talents: 'Buy talent levels: best value per zeny for your roles',
     codex: 'Turn in Codex materials and spare gear; open paid tiers',
     huntMode: 'Set the party hunting mode (3+ hunters)',
+    lineup: 'Field = plan characters by priority (bench the rest when a plan character needs the seat); Crusader set as puller',
   };
   const TABS = [['overview', 'Overview'], ['party', 'Party'], ['maps', 'Maps'], ['plan', 'Plan'], ['upg', 'Upgrades'], ['log', 'Log'], ['settings', 'Settings']];
   const bar = (pct, text, cls = '') => `<div class="n-bar ${cls}"><i style="width:${Math.max(0, Math.min(1, pct)) * 100}%"></i><span>${text}</span></div>`;
@@ -1395,13 +1465,16 @@
   function vPlan() {
     const p = party(); const byIdx = {};
     for (const m of p.members) if (mem.planOf[m.id] !== undefined) byIdx[mem.planOf[m.id]] = m;
-    let h = '<div class="n-dim" style="margin-bottom:5px">Characters fill these slots in order. Edit <code>DEFAULT_PLAN</code> in the script to change it.</div>';
+    let h = `<div class="n-dim" style="margin-bottom:5px">Field priority, top first: with your <b>${p.slots}</b> field slots, slots 1–${Math.min(p.slots, cfg.plan.length)} hunt. Matched by class, highest level first. Edit <code>DEFAULT_PLAN</code> in the script to change it.</div>`;
     cfg.plan.forEach((pl, i) => {
       const m = byIdx[i];
       const stage = !m ? -1 : m.jobId === 'novice' ? 0 : FIRST_JOBS.includes(m.jobId) ? 1 : !m.renascido ? 2 : 3;
       const st = (n, txt) => `<span class="n-stage ${stage === n ? 'n-now' : stage > n ? 'n-done' : ''}">${txt}</span>`;
+      const tgt = m && (m.jobId === pl.first ? pl.b1 : m.jobId === pl.second ? ((m.renascido && pl.bT) || pl.b2) : null);
+      const bld = !m ? '' : tgt && m.buildId && m.buildId !== tgt ? ` · <span class="n-warn">build ${esc(m.buildId)} → ${esc(tgt)}</span>` : m.buildId ? ` · <span class="n-dim">${esc(m.buildId)}</span>` : '';
+      const seat = m ? (fieldMembers().some((x) => x.id === m.id) ? ' <span class="n-good">field</span>' : ' <span class="n-warn">bench</span>') : '';
       h += `<div class="n-card"><div class="n-hdr"><b>${i + 1}. ${title(pl.second)}</b><span class="n-dim">${esc(pl.role)} · ${LINE_LABEL[LINE_OF[pl.first]]} gear</span>
-        <span style="margin-left:auto">${m ? esc(m.name) + ` (Lv ${m.level}/${m.jobLevel})` + (fieldMembers().some((x) => x.id === m.id) ? '' : ' <span class="n-warn">bench</span>') : '<span class="n-dim">missing: created when a field slot is free</span>'}</span></div>
+        <span style="margin-left:auto">${m ? esc(m.name) + ` (Lv ${m.level}/${m.jobLevel})` + seat + bld : `<span class="n-dim">missing: ${i < p.slots ? 'created next' : 'created when a field slot frees'}</span>`}</span></div>
         ${st(0, 'Novice')} → ${st(1, `${title(pl.first)} <small>${esc(pl.b1)}</small>`)} → ${st(2, `${title(pl.second)} <small>${esc(pl.b2)}</small>`)} → ${st(3, `${title(REBIRTH[pl.second])} <small>${esc(pl.bT)}</small>`)}</div>`;
     });
     const off = p.members.filter((m) => mem.planOf[m.id] === undefined);

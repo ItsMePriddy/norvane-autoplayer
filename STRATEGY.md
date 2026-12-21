@@ -9,7 +9,7 @@ If the game updates, numbers may drift.
 2. Open https://raw.githubusercontent.com/ItsMePriddy/norvane-autoplayer/main/norvane-loader.user.js and click **Install**. This loader pulls the latest autoplayer from GitHub on every reload, so updates need no copy-pasting.
 3. Reload the game tab. A panel appears bottom-right. Drag its header to move it; `_` shrinks it to one status line.
 
-## The panel (v1.2)
+## The panel (v1.3)
 
 | Tab | What it shows |
 |---|---|
@@ -60,30 +60,38 @@ Script logic: eligible = unlocked, ≤ party avg level + 3, and gear not more th
 | Tier | Maps (level · lines · EXP/LOOT) |
 |---|---|
 | Field | Lunatic Fields 3 devout/merchant L · Fabre Nest 6 shade/guardian E · Geffen Fields 9 shade/guardian L · Windy Hill 11 ranger/arcane E · Picky Desert 12 merchant/guardian L · **Mandragora Field 15 arcane/devout E** · Wormtail Plains 17 ranger/shade L · Prontera Sewers 19 ranger/shade L |
-| Hollow | Thief Bug Nest 21 shade/ranger E · Payon Crypt 23 shade/ranger L · Smokie Grove 26 arcane/guardian L · Poporing Swamp 28 devout/merchant E · Ant Hell 31 guardian/ranger L · **Marin Glacier 37 arcane/devout E** · Toy Factory 39 merchant/shade L |
+| Hollow | Thief Bug Nest 21 shade/ranger E · Payon Crypt 23 shade/ranger L · **Smokie Grove 26 arcane/guardian L** · Poporing Swamp 28 devout/merchant E · Ant Hell 31 guardian/ranger L · **Marin Glacier 37 arcane/devout E** · Toy Factory 39 merchant/shade L |
 | Ember | Orc Fields 44 / Wolf Plains 45 ranger/merchant L · Steel Hive 48 ranger/merchant E · **Goblin Camp 48 guardian/arcane L** · Orc Dungeon 52 / Morroc Ruins 55 / Deep Pyramid 58 / Riverbank 58 devout/shade L |
 | Shadow | **Drowned Grotto 61 guardian/devout E** · Dark Forest 62 ranger/shade L · Mjolnir Mountains 67 / Kunlun Cave 68 arcane/merchant L |
 | Ruin | Forgotten Temple 73 devout/shade E · Juno Fields 76 / Clock Tower 78 merchant/guardian L · Osiris Chamber 79 ranger/arcane L |
-| Storm | **Windy Peak 81 arcane/ranger E** · **Dragon's Nest 84 guardian/devout E** · Lighthalzen Scrapyard 85 merchant/shade L |
+| Storm | Windy Peak 81 arcane/ranger E · **Dragon's Nest 84 guardian/devout E** · Lighthalzen Scrapyard 85 merchant/shade L |
 | Zenith | Turtle Island 89 / Floating Nest 90 ranger/devout L · Fortress of the Ancients 92 merchant/arcane E · Blood Garden 94 shade/guardian E · Amatsu Dungeon / Glast Heim Prison 97 shade/guardian L |
 
-Bold = maps that serve two lines of the recommended party below.
+Bold = maps that serve two lines of the long-term party below (guardian, devout, arcane).
 
-## Recommended party (default plan, v1.2: built around your 2 archers)
+## The long-term party (v1.3 plan)
 
-Plan order = the order missing characters are created and join the field:
+Chosen from the game's numbers alone, not from whoever you have now. **Plan order = field priority**: with N field slots, slots 1..N hunt.
 
-1. **Archer → Hunter** (`archer_area` → `hunter_alt`, auto-Blitz falcon) → Sniper. *Your archer #1.*
-2. **Archer → Hunter** (`archer_double` → `hunter_b`, single target) → Sniper. *Your archer #2.*
-3. **Acolyte → Priest** (`acolyte_suporte` → `priest_b`) → High Priest. The healer; the mercenary covers healing until it's ready.
-4. **Swordsman → Crusader** (`swordsman_vit` → `crusader_b`) → Paladin. Tank and puller.
-5. **Mage → Wizard** (`mage_firewall` → `wizard_b`) → High Wizard. AoE.
-6. **Mage → Wizard** (`mage_elemental` → `wizard_b`) → High Wizard. AoE.
+1. **Swordsman → Crusader → Paladin** (`swordsman_vit` → `crusader_b` → `paladin`). VIT tank: Provoke, Auto Guard, Grand Cross. Puller.
+2. **Acolyte → Priest → High Priest** (`acolyte_suporte` → `priest_b` → `high_priest`). Heal, Kyrie, Magnificat, Gloria, Blessing, Increase AGI, Resurrection.
+3–6. **Mage → Wizard → High Wizard** ×4 (`mage_firewall` → `wizard_b` → `high_wizard`). Storm Gust first in the rotation, then Lord of Vermilion, Jupitel, Meteor; High Wizard adds Gravitation.
 
-Why this shape:
-* Two hunters already give the most single-target damage in the game; what the party lacks is a tank (archers die to packs), a healer and AoE for Puller mode. Crusader + Priest + 2 Wizards fill exactly that.
-* The lines are ranger ×2, arcane ×2, guardian, devout. Maps that drop gear for two of them: Windy Hill, Mandragora Field, Smokie Grove, Ant Hell, Marin Glacier, Goblin Camp, Drowned Grotto, Osiris Chamber, **Windy Peak (EXP)**, **Dragon's Nest (EXP)**, Turtle Island, Floating Nest.
-* The second healer from v1.1 is gone: the mercenary does that job without using a slot (see below).
+Why (decoded):
+* **Storm Gust covers 9× the area of any other AoE.** The game gives Storm Gust radius 4.5 and Meteor Storm 3.5. Every other area skill (Bowling Bash, Arrow Shower, Magnus Exorcismus, Lord of Vermilion, Grand Cross) uses the default radius 1.5. Storm Gust also freezes what it hits.
+* **Puller mode** stacks a pack on the tank. Four Storm Gusts clear the whole pack, so kills per minute (exp, zeny, drops, Codex materials) scale with pack size.
+* **Talents:** the Caster star gives +0.5% damage per caster per level. With 4 casters each level is worth 2%, the best value on every page.
+* **Gear costs nothing extra.** Each kill has a fixed chance to drop a set piece, and it goes to a line present in the party. Stacking one class line doesn't lower the total drop rate. Lines: guardian, devout, arcane. Maps serving two of them: Mandragora Field 15, Smokie Grove 26, Marin Glacier 37, Goblin Camp 48, Drowned Grotto 61, **Dragon's Nest 84 (EXP)**.
+* **What was dropped:** a Knight (Bowling Bash, radius 1.5) and Hunters (mostly single target). Wizards' Jupitel covers single-target fights such as map bosses.
+
+What the script does to your roster (features `lineup`, `create`, `builds`):
+1. Matches your characters to plan slots by class, highest level first. A character already on a plan class counts; leftovers are "outside the plan".
+2. Creates the missing plan characters one at a time, straight into the field. If the roster is full (3 × field slots), the panel says so; it **never deletes** a character.
+3. Fills the field in plan order. When a plan character needs a seat, it benches characters outside the plan first (lowest level first).
+4. Puts every plan character on the plan's build. A build sets stats, skills and the skill rotation. Build changes are free up to Lv 20 and once after that, then cost Lv × 1,500 zeny (75k at Lv 50). It never spends below the zeny reserve.
+5. Sets the Crusader as puller.
+
+New characters start at Lv 1 and catch up through leader mode on maps near their level (see below). The mercenary heals until the Priest learns Heal.
 
 **Correction to v1.0's claim:** I said doubling a class line makes sets finish twice as fast. The code says otherwise: each kill on a map has a fixed 3.2% chance (1.6% × the map's 2 lines) to drop a set piece, and the piece goes to a line someone in the party has. Two characters on one line *share* those drops. What matters is that the party has at least one of the map's two lines; the map picker already does this.
 
@@ -95,7 +103,7 @@ Why this shape:
 * She takes no party slot. She is much weaker than a Priest (a Lv 50 Priest heals ~780 per cast, several casts per 4 s).
 
 Script policy (feature `mercenary`):
-1. **No healer in the field** (nobody has Heal): keep her hired. This is the early game with your 2 archers, and the time while the new Acolyte levels.
+1. **No healer in the field** (nobody has Heal): keep her hired. This covers the time while a new Acolyte levels.
 2. **A wipe in the last 30 min**: hire.
 3. **Otherwise** hire only when she costs under 10% of your net zeny per hour (cheap insurance).
 It buys the largest block (8/3/1 h) that keeps the zeny reserve, and tops up when under 1 h is left.
@@ -103,7 +111,7 @@ It buys the largest block (8/3/1 h) that keeps the zeny reserve, and tops up whe
 ## Creating and leveling the missing characters
 
 * Creating a character is free. Roster size = 3 × field slots (max 18). Field slots open at party Lv 12 / 20 / 28 / 38 / 48 (or through NPC requests on newer saves).
-* Characters on the bench get **no exp**. So the script creates the missing plan characters and moves them into the field whenever a field slot is free (plan order). It never pulls one of your characters out of the field.
+* Characters on the bench get **no exp**. So plan characters always take the seats first (see the long-term party above), and new characters are only created when they can hunt.
 * **How exp is shared** (decoded): every hunter gets the full monster exp × (1 + 5% per extra hunter) in even split. In leader mode the leader gets 65% × hunters, the rest share 35%. A low character also gets a big level multiplier (×4 at Lv 1, ×1.5 at Lv 15, ×0.68 at Lv 30, ×0.3 at Lv 90).
 * A character far below the map is "carried": its exp drops to 80% at 15 levels under the monsters, 35% at 25, 15% from 30 on. On a map within 10 levels of it, it gets 100%.
 * Monster base exp grows slowly with level (Poring 150, Lv 37 monsters ~280). So for a Lv 1 newcomer, a map near its level is worth **~3–4× more exp** than the main party's map, even though the main party earns little meanwhile.
