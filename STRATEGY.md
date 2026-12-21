@@ -69,16 +69,28 @@ Script logic: eligible = unlocked, ≤ party avg level + 3, and gear not more th
 
 Map lines of the v1.4 party: guardian (Crusader), devout (Priest), ranger (Hunters), arcane (Wizard), merchant (Blacksmith).
 
-## The long-term party (v1.4 plan: measured)
+## The long-term party (v1.5 plan: measured, staged from Lv 1)
 
-**Plan order = field priority**: with N field slots, slots 1..N hunt.
+**Plan order = join order = field priority**: with N field slots, slots 1..N hunt.
 
-1. **Swordsman → Crusader → Paladin** (`swordsman_vit` → `crusader_b` → `paladin`). Tank.
-2. **Acolyte → Priest → High Priest** (`acolyte_suporte` → `priest_b` → `high_priest`). Heals and buffs.
-3. **Archer → Hunter → Sniper** (`archer_double` → `hunter_alt` → `sniper`). Main damage.
-4. **Archer → Hunter → Sniper** (same). Main damage.
-5. **Mage → Wizard → High Wizard** (`mage_firewall` → `wizard_b` → `high_wizard`). Area damage, once a 5th slot opens.
-6. **Merchant → Blacksmith → Whitesmith** (`merchant_economia` → `blacksmith_alt` → `whitesmith`). Zeny and drops, once a 6th slot opens.
+| # | Joins at party Lv | Path (builds) | Job |
+|---|---|---|---|
+| 1 | 1 | **Swordsman → Crusader → Paladin** (`swordsman_vit` → `crusader_b` → `paladin`) | Tank. Solos Lv 1–11. |
+| 2 | 12 | **Archer → Hunter → Sniper** (`archer_double` → `hunter_alt` → `sniper`) | Main damage. |
+| 3 | 20 | **Archer → Hunter → Sniper** (same) | Main damage. |
+| 4 | 28 | **Acolyte → Priest → High Priest** (`acolyte_suporte` → `priest_b` → `high_priest`) | Heals and buffs. Completes the measured best four. |
+| 5 | 38 | **Mage → Wizard → High Wizard** (`mage_firewall` → `wizard_b` → `high_wizard`) | Area damage. |
+| 6 | 48 | **Merchant → Blacksmith → Whitesmith** (`merchant_economia` → `blacksmith_alt` → `whitesmith`) | Zeny and drops. |
+
+**Why this order (v1.5):**
+* **Field slots open by themselves** when the party's highest level reaches 12 / 20 / 28 / 38 / 48 (decoded; free on new saves). The roster holds 3 per slot, and a benched character gets no exp. So each new slot means one new Lv 1 character, and the only real choice is which role comes next.
+* **Each member's exp = kills × (1 + 5% per extra hunter) ÷ hunters.** A member who adds few kills makes everyone level slower. Archers added the most kills per seat in the measurements below (first-class Archers, before any second-class skills). An Acolyte adds few.
+* **Until Lv 28 the mercenary is the healer.** She costs 5–14k zeny/h at these levels and the script keeps her hired whenever nobody has Heal. In that case the zeny reserve drops to one hour of her price, because young saves rarely hold the full reserve.
+* **At Lv 28 the Acolyte joins.** Hollow-tier maps start to hurt, and that gives the exact four measured best (tank + Acolyte + 2 Archers, 123 kills/min).
+* **The Swordsman goes first** because the tank build survives without heals (no mercenary while there is only one character), and the first character carries the party's highest level.
+* **Newcomers catch up quickly.** A newcomer more than 15 levels behind leads (65% of exp), and the party hunts a map near its level. There the ×4 low-level multiplier applies. The Archer at Lv 12 needs no catch-up (gap under 15).
+
+Existing saves: characters are matched to slots by class as before. Only parties with 2–3 field slots see a change: there the Acolyte goes to the bench while two Archers hunt.
 
 Hunting mode: **Together** (`junto`).
 
@@ -145,7 +157,7 @@ It buys the largest block (8/3/1 h) that keeps the zeny reserve, and tops up whe
 
 ## Creating and leveling the missing characters
 
-* Creating a character is free. Roster size = 3 × field slots (max 18). Field slots open at party Lv 12 / 20 / 28 / 38 / 48 (or through NPC requests on newer saves).
+* Creating a character is free. Roster size = 3 × field slots (max 18). Field slots open at party Lv 12 / 20 / 28 / 38 / 48: on their own and free on new saves; older saves buy them once unlocked.
 * Characters on the bench get **no exp**. So plan characters always take the seats first (see the long-term party above), and new characters are only created when they can hunt.
 * **How exp is shared** (decoded): every hunter gets the full monster exp × (1 + 5% per extra hunter) in even split. In leader mode the leader gets 65% × hunters, the rest share 35%. A low character also gets a big level multiplier (×4 at Lv 1, ×1.5 at Lv 15, ×0.68 at Lv 30, ×0.3 at Lv 90).
 * A character far below the map is "carried": its exp drops to 80% at 15 levels under the monsters, 35% at 25, 15% from 30 on. On a map within 10 levels of it, it gets 100%.

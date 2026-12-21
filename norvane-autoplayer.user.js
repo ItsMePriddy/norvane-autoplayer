@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.4.0
+// @version      1.5.0
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.4.0';
+  const VERSION = '1.5.0';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -136,14 +136,26 @@
   // Total gear drops per kill are fixed per map, so stacking one class line costs no gear.
   // Characters are matched by class (highest level first); missing ones are created; the rest
   // go to the bench when a plan character needs the seat.
-  const PLAN_VERSION = 5;
+  //
+  // Plan order is also the ORDER CHARACTERS JOIN, one per field slot. Slots open by themselves
+  // when the party's highest level reaches 12 / 20 / 28 / 38 / 48 (decoded), so a new save goes:
+  //   Lv 1-11  Swordsman alone (tank build survives without heals; leads, opens maps)
+  //   Lv 12    + Archer            mercenary heals (5-6k zeny/h this early)
+  //   Lv 20    + Archer            damage first: a member's exp = kills x (1 + 5%/extra) / members,
+  //                                so a low-damage healer slows everyone while the mercenary suffices
+  //   Lv 28    + Acolyte           = the measured best 4 (123 kills/min); Hollow maps start to hurt
+  //   Lv 38    + Mage              AoE once it reaches Wizard
+  //   Lv 48    + Merchant          zeny / drops
+  // Every newcomer starts at Lv 1 (bench gets no exp); the catch-up rule levels it fast.
+  const PLAN_VERSION = 6;
+  const SLOT_LEVEL = { 1: 1, 2: 12, 3: 20, 4: 28, 5: 38, 6: 48 };
   const HUNTER = { first: 'archer', second: 'hunter', b1: 'archer_double', b2: 'hunter_alt', bT: 'sniper', role: 'damage: Double Strafe / Arrow Shower, then falcon + traps' };
   const DEFAULT_PLAN = [
     { first: 'swordsman', second: 'crusader', b1: 'swordsman_vit', b2: 'crusader_b', bT: 'paladin', role: 'tank', tank: true },
-    { first: 'acolyte', second: 'priest', b1: 'acolyte_suporte', b2: 'priest_b', bT: 'high_priest', role: 'healer / buffs' },
     { ...HUNTER }, { ...HUNTER },
-    { first: 'mage', second: 'wizard', b1: 'mage_firewall', b2: 'wizard_b', bT: 'high_wizard', role: 'AoE (5th slot)' },
-    { first: 'merchant', second: 'blacksmith', b1: 'merchant_economia', b2: 'blacksmith_alt', bT: 'whitesmith', role: 'zeny / drops (6th slot)' },
+    { first: 'acolyte', second: 'priest', b1: 'acolyte_suporte', b2: 'priest_b', bT: 'high_priest', role: 'healer / buffs (mercenary heals until then)' },
+    { first: 'mage', second: 'wizard', b1: 'mage_firewall', b2: 'wizard_b', bT: 'high_wizard', role: 'AoE' },
+    { first: 'merchant', second: 'blacksmith', b1: 'merchant_economia', b2: 'blacksmith_alt', bT: 'whitesmith', role: 'zeny / drops' },
   ];
 
   const DEFAULTS = {
@@ -720,10 +732,13 @@
     if (!hasHealer(field)) out.reason = 'no healer (Heal) in the field';
     else if (recentWipe) out.reason = 'a wipe in the last 30 min';
     else if (R.zeny > 0 && perH <= cfg.mercMaxShare * R.zeny) out.reason = `costs under ${Math.round(cfg.mercMaxShare * 100)}% of income`;
-    const spare = p.zeny - cfg.zenyReserve;
+    // With no healer she is the party's only heal (Lv 12-27 on a new save), so the reserve
+    // shrinks to one hour of her: a young save rarely holds the full reserve.
+    const reserve = !hasHealer(field) ? Math.min(cfg.zenyReserve, perH) : cfg.zenyReserve;
+    const spare = p.zeny - reserve;
     out.hours = [8, 3, 1].find((h) => left + h * 3600 <= 24 * 3600 && h * perH <= spare) || 0;
     out.want = !!out.reason && left < 3600 && out.hours > 0;
-    if (out.reason && left < 3600 && !out.hours) out.block = `needs ${fmtN(perH + cfg.zenyReserve)} zeny (reserve ${fmtN(cfg.zenyReserve)})`;
+    if (out.reason && left < 3600 && !out.hours) out.block = `needs ${fmtN(perH + reserve)} zeny (reserve ${fmtN(reserve)})`;
     return out;
   }
 
@@ -1593,7 +1608,7 @@
   function vPlan() {
     const p = party(); const byIdx = {};
     for (const m of p.members) if (mem.planOf[m.id] !== undefined) byIdx[mem.planOf[m.id]] = m;
-    let h = `<div class="n-dim" style="margin-bottom:5px">Field priority, top first: with your <b>${p.slots}</b> field slots, slots 1–${Math.min(p.slots, cfg.plan.length)} hunt. Matched by class, highest level first. Edit <code>DEFAULT_PLAN</code> in the script to change it.</div>`;
+    let h = `<div class="n-dim" style="margin-bottom:5px">Join order and field priority, top first: with your <b>${p.slots}</b> field slots, slots 1–${Math.min(p.slots, cfg.plan.length)} hunt. A field slot opens at party Lv 12 / 20 / 28 / 38 / 48; until the Acolyte joins, the mercenary heals. Matched by class, highest level first. Edit <code>DEFAULT_PLAN</code> in the script to change it.</div>`;
     cfg.plan.forEach((pl, i) => {
       const m = byIdx[i];
       const stage = !m ? -1 : m.jobId === 'novice' ? 0 : FIRST_JOBS.includes(m.jobId) ? 1 : !m.renascido ? 2 : 3;
@@ -1604,7 +1619,7 @@
       const skl = sk && (sk.want || sk.sup.length) ? `<div class="n-dim" style="margin-top:3px">skills${sk.why.length ? ' <span class="n-warn">(will set)</span>' : ' <span class="n-good">ok</span>'}: ${(sk.want || []).map((x) => esc(x.id.replace(/^[a-z]+_/, '')) + (x.min > 1 ? ' <small>' + x.min + '+</small>' : '')).join(' › ') || '-'}${sk.sup.length ? ' · support: ' + sk.sup.map((x) => esc(x.replace(/^[a-z]+_/, ''))).join(', ') : ''}</div>` : '';
       const seat = m ? (fieldMembers().some((x) => x.id === m.id) ? ' <span class="n-good">field</span>' : ' <span class="n-warn">bench</span>') : '';
       h += `<div class="n-card"><div class="n-hdr"><b>${i + 1}. ${title(pl.second)}</b><span class="n-dim">${esc(pl.role)} · ${LINE_LABEL[LINE_OF[pl.first]]} gear</span>
-        <span style="margin-left:auto">${m ? esc(m.name) + ` (Lv ${m.level}/${m.jobLevel})` + seat + bld : `<span class="n-dim">missing: ${i < p.slots ? 'created next' : 'created when a field slot frees'}</span>`}</span></div>
+        <span style="margin-left:auto">${m ? esc(m.name) + ` (Lv ${m.level}/${m.jobLevel})` + seat + bld : `<span class="n-dim">missing: ${i < p.slots ? 'created next' : SLOT_LEVEL[i + 1] ? `joins at party Lv ${SLOT_LEVEL[i + 1]} (field slot ${i + 1})` : 'created when a field slot frees'}</span>`}</span></div>
         ${st(0, 'Novice')} → ${st(1, `${title(pl.first)} <small>${esc(pl.b1)}</small>`)} → ${st(2, `${title(pl.second)} <small>${esc(pl.b2)}</small>`)} → ${st(3, `${title(REBIRTH[pl.second])} <small>${esc(pl.bT)}</small>`)}${skl}</div>`;
     });
     const off = p.members.filter((m) => mem.planOf[m.id] === undefined);
