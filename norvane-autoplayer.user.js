@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.13.0
+// @version      1.13.1
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.13.0';
+  const VERSION = '1.13.1';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -1546,7 +1546,8 @@
     if (!cat) return null;
     const btn = cat.querySelector('button') || cat.closest('button') || cat; // the anchor is a wrapper span
     click(btn);
-    const b = await waitFor(() => btnByText(re), 1200);
+    // Windows under 900 px keep this menu in the page but hidden; its buttons still work.
+    const b = await waitFor(() => btnByText(re) || $$('button', cat).find((x) => x !== btn && re.test(x.textContent.trim())), 1200);
     if (!b) { await closeModals(); return null; }
     if (b.disabled) { click(btn); return false; } // locked: close the menu again
     click(b);
