@@ -228,6 +228,8 @@ Line = (highest level)² × 25 (setting): 10k at Lv 20, 40k at Lv 40, 90k at Lv 
 
 * **Daily quests (v1.9.1):** a daily pays 100,000-260,000 zeny, several hours of hunting income, and the weekly for 12 dailies pays about 3 million. The map choice therefore follows an open daily first (after class trials), on the map where it finishes soonest, if that takes under 3 hours.
 
+* **Treasure Maps (v1.10.0):** a run is 120-150 monsters and a boss, about 5 minutes. The chest holds a jewel (2,000-4,000 zeny) and 3-8 armor fragments, so runs happen when the Forge lacks fragments, a daily asks for one, or the bag nears its cap of 50 maps. Maps with the "boss" rule go first: two chests for about 30 seconds more.
+
 ## Things the script leaves to you
 
 * **MVPs, mini-bosses, the Queue, the Tower.** The rebirth trial needs an MVP level 80+ kill; the Tower needs 3 chars at 50+. Run these yourself (the script won't interrupt them).

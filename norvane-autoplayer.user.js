@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.9.1
+// @version      1.10.0
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.9.1';
+  const VERSION = '1.10.0';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -174,6 +174,7 @@
       refine: true,      // refine worn set gear while it is cheap
       bosses: true,      // fight each safe boss once, then collect the beaten ones off cooldown
       cards: true,       // socket useful cards, one of each to the album, recycle spares
+      treasure: true,    // run Treasure Maps for armor fragments, or before the bag is full
       forge: true,       // craft missing set pieces, fuse, reroll weapon affixes, dismantle for fragments
       potions: true,     // cheaper HP potions while someone heals and nobody dies
       cash: true,        // loot maps while zeny is short, exp maps otherwise
@@ -1881,7 +1882,7 @@
   // queue collects its full loot in ~10 s to half the fight's time while the party keeps hunting. So: beat
   // every safe boss once, weakest first, then collect all of them whenever they are ready.
   let bossRooms = null; // {id: {level, hp, atk, mvp}} taken from the queue window
-  const inBossRoom = () => phase() === 'playing' && (/^(mini|mvp)_/.test(S().progress.roomId || '') || !!(bossRooms || {})[S().progress.roomId]); // in town the game still names the last boss room
+  const inBossRoom = () => phase() === 'playing' && (!!S().progress.mapaAntigo || /^(mini|mvp)_/.test(S().progress.roomId || '') || !!(bossRooms || {})[S().progress.roomId]); // in town the game still names the last boss room
   function partyDps() { // from the game's own damage meter
     const ok = (v) => v && typeof v === 'object' && 'gasto' in v && 'kills' in v && v.dano;
     const dps = (v) => (v.segundosDeDano > 60 ? Object.values(v.dano).reduce((a, d) => a + (d.total || 0), 0) / v.segundosDeDano : mem.dps || 0);
@@ -1950,6 +1951,45 @@
     if (anyModalOpen() && !inBossRoom()) await closeModals();
   }
 
+  // ---- Treasure Maps (decoded) ----
+  // Champions drop them (10%, 50 at most). A run: 120-150 monsters, then a boss, then a chest: a jewel (2-4k
+  // zeny), 3-8 armor fragments, maybe a recipe book or another map. Zeny is about the same as hunting, exp a
+  // little lower, so the fragments are the reason to go. "Boss" maps give two chests for ~30 s more.
+  const TREASURE_LV = { mapa_prontera: 40, mapa_byalan: 50, mapa_piramide: 58, mapa_sograt: 63, mapa_colmeia: 68, mapa_glastheim: 78 };
+  function treasurePlan() {
+    const all = party().mapasAntigos || [], out = { have: all.length, run: null, why: '' }; if (!all.length) return out;
+    const f = fieldMembers(), avg = f.reduce((a, m) => a + m.level, 0) / f.length;
+    const ok = all.filter((m) => !m.travado && (TREASURE_LV[m.salaId] || 99) <= avg + 8);
+    const score = (m) => (m.regras.includes('chefe') ? 4 : 0) - (m.regras.includes('furiosos') ? 1 : 0) - (m.regras.includes('resistentes') ? 1 : 0) - (m.regras.includes('bando') ? 1 : 0) - (m.regras.includes('maldicao') ? 0.5 : 0);
+    const best = ok.sort((a, b) => score(b) - score(a))[0]; if (!best || (mem.treasureNo || 0) > Date.now()) return out;
+    const lack = forgeOpen() && roomsLive ? forgePlan().craft.find((x) => !x.weapon && shards(false) < x.n) : null;
+    const daily = ((party().diarias || {}).lista || []).some((o) => o.tipo === 'tesouro' && !o.entregue);
+    out.why = daily ? 'daily quest' : all.length >= 45 ? `${all.length} of 50 maps held` : lack ? `armor fragments for ${(data().items[lack.id] || {}).name || lack.id} (${shards(false)} of ${lack.n})` : '';
+    if (out.why) out.run = best;
+    return out;
+  }
+  function treasureSettled() { // a won run always brings fragments
+    const t = mem.treasure; if (!t || (phase() === 'playing' && S().progress.mapaAntigo) || Date.now() - t.t < 8000) return;
+    delete mem.treasure; const got = shards(false) - t.shards;
+    if (got > 0) { mem.treasureLost = 0; log(`treasure: map done in ${Math.round((Date.now() - t.t) / 1000)} s, +${got} armor fragments`); }
+    else { mem.treasureLost = (mem.treasureLost || 0) + 1; if (mem.treasureLost >= 2) { mem.treasureNo = Date.now() + 12 * 3600e3; mem.treasureLost = 0; } log('treasure: no chest this time' + (mem.treasureNo > Date.now() ? '; pausing Treasure Maps for 12 h' : '')); }
+    saveMem();
+  }
+  async function taskTreasure() {
+    treasureSettled();
+    if (anyModalOpen() || userBusy() || !data() || phase() !== 'playing' || S().progress.torre || party().filaDeChefes || !(lastDecision && /^(exp|gear|loot)/.test(lastDecision.why))) return;
+    const t = treasurePlan(); if (!t.run || !due('treasure', 60000)) return;
+    let h = firstProps('onExplorar', (p) => p.party);
+    if (!h) {
+      const g = $('[data-guia=aba-mapas]'); if (!g) return; click(g.matches('button') ? g : g.querySelector('button') || g); await sleep(300);
+      const b = $$('button').filter((x) => visible(x) && /^(treasures?|treasure maps?|tesouros)$/i.test(x.textContent.trim())).pop(); if (!b) { log('treasure: the menu entry was not found'); await closeModals(); return; }
+      click(b); h = await waitFor(() => firstProps('onExplorar', (p) => p.party), 1500); if (!h) { await closeModals(); return; }
+    }
+    mem.treasure = { t: Date.now(), shards: shards(false) }; saveMem();
+    log(`treasure: running a ${t.run.salaId.replace('mapa_', '')} map (${t.why})`);
+    h.onExplorar(t.run.uid); await sleep(500); await closeModals();
+  }
+
   // --------------------------------------------------------------- loop ----
   let running = false;
   async function tick() {
@@ -1961,7 +2001,7 @@
       if (ph !== 'town' && ph !== 'playing') { status = 'phase: ' + ph; if (cfg.features.popups) await taskPopups(); return; }
       const F = cfg.features;
       if (ph === 'playing' && inBossRoom()) { // a boss fight: hands off until it is over
-        status = 'boss fight: everything else waits'; lastAliveCount = null; modeSeg = null; if (F.popups) await taskPopups(); return;
+        status = S().progress.mapaAntigo ? 'Treasure Map run: everything else waits' : 'boss fight: everything else waits'; lastAliveCount = null; modeSeg = null; if (F.popups) await taskPopups(); return;
       }
       trackWipes(); trackMode();
       doing = 'dialogs and pop-ups'; if (F.popups) await taskPopups();
@@ -1976,6 +2016,7 @@
       doing = 'Codex'; if (F.codex) await taskCodex();
       doing = 'materials'; if (F.materials) await taskMaterials();
       doing = 'bosses'; if (F.bosses) await taskBosses();
+      doing = 'treasure maps'; if (F.treasure) await taskTreasure();
       if (inBossRoom() || mem.bossFight) { status = 'boss fight: everything else waits'; return; } // the map task would walk right out again
       doing = 'cards'; if (F.cards) await taskCards();
       doing = 'forging'; if (F.forge) await taskForge();
@@ -2153,7 +2194,7 @@
   }
 
   // What the script will do next, soonest first. eta null = informational.
-  const INTERVAL = { equip: 90e3, sell: 180e3, storage: 300e3, mail: 900e3, questWindow: 120e3, party: 60e3, codex: 600e3, talents: 120e3, skills: 60e3, materials: 120e3, forge: 180e3, bosses: 60e3, cards: 300e3, refine: 180e3, potions: 60e3 };
+  const INTERVAL = { equip: 90e3, sell: 180e3, storage: 300e3, mail: 900e3, questWindow: 120e3, party: 60e3, codex: 600e3, talents: 120e3, skills: 60e3, materials: 120e3, forge: 180e3, bosses: 60e3, treasure: 60e3, cards: 300e3, refine: 180e3, potions: 60e3 };
   const nextRun = (name) => Math.max(0, (lastRun[name] || 0) + INTERVAL[name] - Date.now());
   function upNext() {
     const out = []; const F = cfg.features; const now = Date.now();
@@ -2270,6 +2311,7 @@
     materials: 'Turn on "sell materials on drop" and sell the pile in the bag; open Codex tiers, quests and refining keep what they need, locked items are never sold',
     bosses: 'Fight each boss once when it is safe (under 8 min, no hit above 12% of the tank\'s HP), then collect the loot of beaten bosses every time they are off cooldown',
     cards: 'Socket cards that help the wearer into current gear, paste one of each other card in the album, recycle spares for 10-30k zeny each',
+    treasure: 'Run Treasure Maps (about 5 min each) when the Forge needs armor fragments, a daily asks for one, or 45 of the 50 slots are full; maps with two chests first',
     forge: 'Craft missing set pieces, fuse spare pieces into better weapons, reroll weapon affixes until they carry 10%+ attack, dismantle what the Codex already has when fragments run short',
     refine: 'Refine worn set gear: everything to +4 (never fails), current-tier weapons to the safe limit, armor too when rich',
     potions: 'While someone heals and nobody has died lately, use a cheaper HP potion; back to automatic after a wipe or when rich. Fighters stop buying SP potions when potions eat over 40% of income',
@@ -2416,6 +2458,7 @@
     const rp = refinePlan(c.mode), rn = rp[0];
     { const bp = bossPlan(), won = Object.keys(party().vitoriasNosChefes || {}).length; h += rowT('bosses', !(party().abertos || []).includes('miniboss') ? '<span class="n-dim">locked in game</span>' : `${won} beaten · ${bp.fight ? 'next fight: ' + esc(bossRooms[bp.fight.id].name) + ' (~' + bp.fight.secs + ' s)' : 'no safe new boss at this strength'}${bp.next ? ' · next loot in ' + Math.ceil(bp.next / 60) + ' min' : ''}`); }
     { const cp = cardPlan(), n = fieldMembers().reduce((a, m) => a + Object.keys(m.equipped || {}).reduce((x, s) => x + ((wornIn(m, s) || {}).cards || []).length, 0), 0); h += rowT('cards', `${n} socketed · ${Object.keys((party().albumDeCartas || {}).coladas || {}).length} in the album${cp.socket.length + cp.album.length + cp.recycle.length ? ` · next: ${cp.socket.length} to socket, ${cp.album.length} to paste, ${cp.recycle.length} kinds to recycle` : ''}`); }
+    { const t = treasurePlan(); h += rowT('treasure', `${t.have} of 50 maps held${t.run ? ' · next run: ' + esc(t.why) : ''}`); }
     { const fp = forgeOpen() && roomsLive ? forgePlan() : null, st = fp && forgeStep(fp); h += rowT('forge', fp ? `${st ? 'next: ' + esc(forgeText(st)) : fp.craft.length ? `saving for ${esc((data().items[fp.craft[0].id] || {}).name)} (${shards(fp.craft[0].weapon)}/${fp.craft[0].n})` : 'nothing to do'} · fragments ${shards(false)} armor, ${shards(true)} weapon` : '<span class="n-dim">Forge locked in game</span>'); }
     h += rowT('refine', !forgeOpen() ? '<span class="n-dim">Forge locked in game (Lv 25 and an NPC request)</span>' : rn ? `next: ${esc(rn.m.name)} ${esc(rn.name)} +${rn.l + 1} · ${fmtN(rn.z)} z, ${bagCount(rn.ore)}/${rn.n} ${rn.ore} · ${rp.length} left` : 'nothing left to refine');
     h += '<h4>Mercenary healer</h4>';
@@ -2584,7 +2627,7 @@
   }
   if (window.NVA && window.NVA.stop) window.NVA.stop(); // re-injection replaces the old instance
   window.NVA = {
-    state: S, phase, decideRoom, objectives, trackerLines, forecast, mapContext, talentPlan, mercWants, cash, refinePlan, bossPlan, setBossRooms: (x) => { bossRooms = x; }, partyDps, dailyPick, cardPlan, cardValue, forgePlan, forgeStep, potionWant, spWant, modeTarget, modeRec, trackMode, mapValue, estimate, materialKeep, data, partyWants, planSlots, skillsDiff, wantedRotation, codex: () => codexSnap, lastRun, config: cfg, memory: mem, log: logLines, tick, propsWith, version: VERSION,
+    state: S, phase, decideRoom, objectives, trackerLines, forecast, mapContext, talentPlan, mercWants, cash, refinePlan, bossPlan, setBossRooms: (x) => { bossRooms = x; }, partyDps, treasurePlan, dailyPick, cardPlan, cardValue, forgePlan, forgeStep, potionWant, spWant, modeTarget, modeRec, trackMode, mapValue, estimate, materialKeep, data, partyWants, planSlots, skillsDiff, wantedRotation, codex: () => codexSnap, lastRun, config: cfg, memory: mem, log: logLines, tick, propsWith, version: VERSION,
     stop() { timers.forEach(clearInterval); const el = document.getElementById('nva-panel'); if (el) el.remove(); },
   };
   boot();
