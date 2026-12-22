@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.8.3
+// @version      1.9.0
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.8.3';
+  const VERSION = '1.9.0';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -173,6 +173,7 @@
       materials: true,   // sell materials the Codex and quests do not need
       refine: true,      // refine worn set gear while it is cheap
       bosses: true,      // fight each safe boss once, then collect the beaten ones off cooldown
+      cards: true,       // socket useful cards, one of each to the album, recycle spares
       forge: true,       // craft missing set pieces, fuse, reroll weapon affixes, dismantle for fragments
       potions: true,     // cheaper HP potions while someone heals and nobody dies
       cash: true,        // loot maps while zeny is short, exp maps otherwise
@@ -936,11 +937,11 @@
       }
     }
     out.craft.sort((a, b) => b.score - a.score);
-    // 2. Spare pieces: not locked by the player, no cards, and nobody in the party could still use them.
+    // 2. Spare pieces: not locked by the player, and nobody in the party could still use them.
     const mine = (e) => e.locked && (mem.refined || {})[e.instanceId];
     const rank = (e) => { const x = setOf(e.itemId); return x.fam * 10 + RARITIES.indexOf(e.rarity); };
     const needed = (e) => { const x = setOf(e.itemId); return p.members.some((m) => { if (lineOf(m) !== x.line || !fits(e.itemId, m)) return false; const slot = D.items[e.itemId].slot || x.slot; const w = wornIn(m, slot); return !w || !setOf(w.itemId) || rank(w) < rank(e); }); };
-    const spare = p.equipmentInventory.filter((e) => setOf(e.itemId) && setOf(e.itemId).fam >= 0 && (!e.locked || mine(e)) && !(e.cards || []).length && now() - (bagSince.get(e.instanceId) || now()) > 3 * 60000 && !needed(e));
+    const spare = p.equipmentInventory.filter((e) => setOf(e.itemId) && setOf(e.itemId).fam >= 0 && (!e.locked || mine(e)) && now() - (bagSince.get(e.instanceId) || now()) > 3 * 60000 && !needed(e));
     // 3. Fuse: damage weapons first, then other weapons; armor only when rich.
     const targets = field.flatMap((m) => Object.keys(m.equipped || {}).map((slot) => ({ m, slot, e: wornIn(m, slot) }))).filter((x) => x.e && setOf(x.e.itemId) && setOf(x.e.itemId).fam >= Math.max(1, top - 1) && FUSE_POINTS[x.e.rarity] && !refused('fuse' + x.e.instanceId));
     for (const x of targets) x.score = (x.slot === 'weapon' ? (isDealer(x.m) ? 10 : 4) : c.mode === 'rich' ? 1 : 0) - RARITIES.indexOf(x.e.rarity) * 0.5;
@@ -949,7 +950,7 @@
       if (z - price < floor) continue;
       const pts = (e) => FUSE_POINTS[e.rarity][e.itemId === x.e.itemId ? 0 : 1];
       const use = []; let sum = 0;
-      for (const e of spare.filter((q) => q.rarity === x.e.rarity && setOf(q.itemId).fam === fam).sort((a, b) => pts(b) - pts(a) || (a.refineLevel || 0) - (b.refineLevel || 0))) { if (sum >= 100) break; use.push(e); sum += pts(e); }
+      for (const e of spare.filter((q) => !(q.cards || []).length && q.rarity === x.e.rarity && setOf(q.itemId).fam === fam).sort((a, b) => pts(b) - pts(a) || (a.refineLevel || 0) - (b.refineLevel || 0))) { if (sum >= 100) break; use.push(e); sum += pts(e); }
       if (sum >= 100) { out.fuse = { m: x.m, e: x.e, use, price, to: RARITIES[step] }; break; }
     }
     // 4. Affixes: every damage weapon should carry 10%+ attack. Shards for a weapon still to craft come first.
@@ -1019,6 +1020,82 @@
     }
     await forgeTab(0, 'onRefine'); // the window remembers its tab; Refine expects its own
     await closeModals();
+  }
+
+  // ---- cards ----
+  // Socketing is free. A card only comes back when its piece is sold or dismantled (taking it out destroys the
+  // card or the piece), and a piece with cards is no fusion food. So: only cards worth something, only in
+  // current gear. One of each other card goes to the album (rewards; can be taken out again), and once a card
+  // is in the album its spare copies recycle for 10k zeny (monster up to Lv 40), 20k (Lv 80) or 30k (bosses).
+  const CARD_X3 = new Set('drops fabre lunatic mummy poring savage thief_bug_male worm_tail pupa eggring leaf_lunatic desert_wolf_babe roda_frog thief_bug condor spore dancing_dragon solider vocal mastering eclipse vagabond_wolf rideword chonchon'.split(' ').map((x) => x + '_card'));
+  const CARD_STATS = { guardian: { str: 1.5, vit: 1.5, agi: 0.5 }, ranger: { dex: 1.5, agi: 1 }, arcane: { int: 1.5, dex: 1 }, devout: { int: 1.5, vit: 1 }, merchant: { str: 1.5, dex: 1, agi: 1 }, shade: { str: 1, agi: 1.5 } };
+  // Effects the item table does not list (they sit in the game code): [who, worth].
+  const CARD_EXTRA = { doppelganger_card: ['hit', 15], shecil_card: ['hit', 8], cruiser_card: ['hit', 4], rotar_zairo_card: ['hit', 4], dragon_tail_card: ['ranger', 15], harpy_card: ['arcane', 3], blood_butterfly_card: ['arcane', 12], phen_card: ['arcane', 4], elder_card: ['hit', 5], drake_card: ['hit', 10], thanatos_card: ['hit', 25], baphomet_card: ['hit', 25], white_lady_card: ['devout', 12], horn_card: ['tank', 5], giant_octopus_card: ['tank', 12], hunter_fly_card: ['hit', 3], skeleton_card: ['hit', 2], farmiliar_card: ['hit', 1], requiem_card: ['hit', 3], osiris_card: ['tank', 20] };
+  const CARD_MIN = 3, CARD_KEEP = 6; // worth a socket; worth keeping in the bag for a later socket
+  function raceShare(race) { // share of the current map's monsters, with a little weight for maps to come
+    const r = roomsLive && roomsLive[S().progress.roomId], ms = ((r && r.mobIds) || []).map((x) => data().monsters[x]).filter(Boolean);
+    return (ms.length ? 0.7 * ms.filter((x) => x.race === race).length / ms.length : 0) + 0.04;
+  }
+  function cardValue(m, id) {
+    const it = data().items[id], line = lineOf(m), b = it.cardBonuses || {}, k = CARD_X3.has(id) ? 3 : 1, caster = isCaster(m), tank = line === 'guardian', deals = isDealer(m); let v = 0;
+    for (const s of ['str', 'agi', 'vit', 'int', 'dex']) v += (b[s] || 0) * k * ((CARD_STATS[line] || {})[s] || 0);
+    if (caster) v += ((b.matk || 0) + 1.5 * (b.matkPercent || 0)) * (deals ? 1 : 0.6); else v += (b.atk || 0) * (deals ? 1 : 0.5);
+    v += (b.def || 0) * k * (tank ? 1.5 : 0.4) + (b.maxHp || 0) * k / (tank ? 30 : 80) + (b.flee || 0) * k * (tank ? 0.3 : 0.1) + (b.maxSp || 0) * k / 40;
+    if (!caster) for (const [r, x] of Object.entries(it.cardDamageVsRace || {})) v += x * raceShare(r) * (deals ? 1.5 : 0.7);
+    for (const [r, x] of Object.entries(it.cardResistRace || {})) v += x * raceShare(r) * (tank ? 1 : 0.25);
+    const e = CARD_EXTRA[id]; if (e && (e[0] === line || (e[0] === 'hit' && deals && !caster) || (e[0] === 'tank' && tank))) v += e[1];
+    return v;
+  }
+  const slotGroup = (s) => (/^accessory/.test(s || '') ? 'accessory' : /^head_/.test(s || '') ? 'head' : s);
+  function cardPlan() {
+    const out = { socket: [], album: [], recycle: [] }, D = data(), p = party(); if (!D || !(p.abertos || []).includes('cartas')) return out;
+    const top = mapContext().topFam, locked = ((p.autoSell || {}).excludedItemIds) || [], field = fieldMembers();
+    const free = [];
+    for (const m of field) for (const slot of Object.keys(m.equipped || {})) {
+      const e = wornIn(m, slot), it = e && D.items[e.itemId], x = e && setOf(e.itemId); if (!it || (x && x.fam < top)) continue;
+      const left = (it.slots || 0) - (e.cards || []).length; if (left > 0) free.push({ m, id: e.instanceId, group: slotGroup(it.slot), left });
+    }
+    const opts = [], left = {}, best = {};
+    for (const i of p.inventory || []) {
+      const it = D.items[i.itemId]; if (!it || it.type !== 'card' || !(i.quantity > 0) || locked.includes(i.itemId)) continue;
+      left[i.itemId] = i.quantity; best[i.itemId] = Math.max(...p.members.map((m) => cardValue(m, i.itemId)));
+      for (const f of free) if (f.group === slotGroup(it.cardSlot)) { const v = cardValue(f.m, i.itemId); if (v >= CARD_MIN) opts.push({ card: i.itemId, f, v: v * (lineOf(f.m) === 'ranger' ? 1.1 : 1) }); }
+    }
+    for (const o of opts.sort((a, b) => b.v - a.v)) while (left[o.card] > 0 && o.f.left > 0) { left[o.card]--; o.f.left--; out.socket.push({ card: o.card, m: o.f.m, id: o.f.id, v: o.v }); }
+    const pasted = (p.albumDeCartas || {}).coladas || {}, no = mem.cardNo || {};
+    for (const [id, n] of Object.entries(left)) {
+      if (n > 0 && !pasted[id] && !no[id]) out.album.push(id);
+      else if (n > 0 && pasted[id] && best[id] < CARD_KEEP && !Object.values(D.items[id].cardDamageVsRace || {}).some((x) => x >= 20) && !no['r' + id]) out.recycle.push(id);
+    }
+    return out;
+  }
+  async function taskCards() {
+    if (anyModalOpen() || userBusy() || !data() || !roomsLive || phase() !== 'playing') return;
+    const some = (c) => c.socket.length + c.album.length + c.recycle.length > 0;
+    let c = cardPlan(); if (!some(c) || !due('cards', 300000)) return;
+    let b = $('[data-guia=botao-cartas]');
+    if (!b) { const g = $('[data-guia=personagem]'); if (!g) return; click(g.querySelector('button') || g); b = await waitFor(() => $('[data-guia=botao-cartas]'), 1200); if (!b) return; }
+    click(b);
+    if (!await waitFor(() => $('[data-guia=cartas-janela]'), 1500)) { log('cards: the window did not open'); await closeModals(); return; }
+    const get = (h) => firstProps(h, (p) => p.party && p.items);
+    const tab = async (i, h) => { const t = $$('.cartas-abas button')[i]; if (t) t.click(); return waitFor(() => get(h), 1500); };
+    const nameOf = (id) => (data().items[id] || {}).name || id;
+    const no = (k) => { mem.cardNo = mem.cardNo || {}; mem.cardNo[k] = 1; saveMem(); };
+    if (c.socket.length && await tab(0, 'onEncaixar')) {
+      const done = [];
+      for (const x of c.socket) { const n = bagCount(x.card); get('onEncaixar').onEncaixar(x.id, x.card); await sleep(120); if (bagCount(x.card) < n) done.push(`${nameOf(x.card)} on ${x.m.name}`); }
+      log('cards: socketed ' + (done.join(', ') || 'none, the game refused'));
+    }
+    c = cardPlan();
+    if ((c.album.length || c.recycle.length) && await tab(1, 'onColar')) {
+      const done = [];
+      for (const id of c.album) { const n = bagCount(id); get('onColar').onColar(id); await sleep(120); if (bagCount(id) < n) done.push(nameOf(id)); else no(id); }
+      if (done.length) log(`cards: ${done.join(', ')} into the album (${Object.keys((party().albumDeCartas || {}).coladas || {}).length} in it)`);
+      const z0 = party().zeny; let n = 0;
+      for (const id of cardPlan().recycle) { const q = bagCount(id); get('onReciclar').onReciclar(id); await sleep(120); if (bagCount(id) < q) n += q - bagCount(id); else no('r' + id); }
+      if (n) { const got = party().zeny - z0; spent -= got; log(`cards: recycled ${n} spare cards for ${fmtN(got)} z`); }
+    }
+    await tab(0, 'onEncaixar'); await closeModals();
   }
 
   // HP potions. "Automatic" wants each potion to heal 20% of the missing HP, which pushes big characters to
@@ -1868,6 +1945,7 @@
       doing = 'materials'; if (F.materials) await taskMaterials();
       doing = 'bosses'; if (F.bosses) await taskBosses();
       if (inBossRoom() || mem.bossFight) { status = 'boss fight: everything else waits'; return; } // the map task would walk right out again
+      doing = 'cards'; if (F.cards) await taskCards();
       doing = 'forging'; if (F.forge) await taskForge();
       doing = 'refining'; if (F.refine) await taskRefine();
       doing = 'potions'; if (F.potions) await taskPotions();
@@ -2043,7 +2121,7 @@
   }
 
   // What the script will do next, soonest first. eta null = informational.
-  const INTERVAL = { equip: 90e3, sell: 180e3, storage: 300e3, mail: 900e3, questWindow: 120e3, party: 60e3, codex: 600e3, talents: 120e3, skills: 60e3, materials: 120e3, forge: 180e3, bosses: 60e3, refine: 180e3, potions: 60e3 };
+  const INTERVAL = { equip: 90e3, sell: 180e3, storage: 300e3, mail: 900e3, questWindow: 120e3, party: 60e3, codex: 600e3, talents: 120e3, skills: 60e3, materials: 120e3, forge: 180e3, bosses: 60e3, cards: 300e3, refine: 180e3, potions: 60e3 };
   const nextRun = (name) => Math.max(0, (lastRun[name] || 0) + INTERVAL[name] - Date.now());
   function upNext() {
     const out = []; const F = cfg.features; const now = Date.now();
@@ -2159,6 +2237,7 @@
     sell: 'Sell surplus gear up to your auto-sell rarity every 3 min',
     materials: 'Turn on "sell materials on drop" and sell the pile in the bag; open Codex tiers, quests and refining keep what they need, locked items are never sold',
     bosses: 'Fight each boss once when it is safe (under 8 min, no hit above 12% of the tank\'s HP), then collect the loot of beaten bosses every time they are off cooldown',
+    cards: 'Socket cards that help the wearer into current gear, paste one of each other card in the album, recycle spares for 10-30k zeny each',
     forge: 'Craft missing set pieces, fuse spare pieces into better weapons, reroll weapon affixes until they carry 10%+ attack, dismantle what the Codex already has when fragments run short',
     refine: 'Refine worn set gear: everything to +4 (never fails), current-tier weapons to the safe limit, armor too when rich',
     potions: 'While someone heals and nobody has died lately, use a cheaper HP potion; back to automatic after a wipe or when rich. Fighters stop buying SP potions when potions eat over 40% of income',
@@ -2304,6 +2383,7 @@
     h += rowT('materials', inv ? 'sold as they drop; open Codex tiers and quests keep theirs' : 'kept in the bag (sell on drop is off)');
     const rp = refinePlan(c.mode), rn = rp[0];
     { const bp = bossPlan(), won = Object.keys(party().vitoriasNosChefes || {}).length; h += rowT('bosses', !(party().abertos || []).includes('miniboss') ? '<span class="n-dim">locked in game</span>' : `${won} beaten · ${bp.fight ? 'next fight: ' + esc(bossRooms[bp.fight.id].name) + ' (~' + bp.fight.secs + ' s)' : 'no safe new boss at this strength'}${bp.next ? ' · next loot in ' + Math.ceil(bp.next / 60) + ' min' : ''}`); }
+    { const cp = cardPlan(), n = fieldMembers().reduce((a, m) => a + Object.keys(m.equipped || {}).reduce((x, s) => x + ((wornIn(m, s) || {}).cards || []).length, 0), 0); h += rowT('cards', `${n} socketed · ${Object.keys((party().albumDeCartas || {}).coladas || {}).length} in the album${cp.socket.length + cp.album.length + cp.recycle.length ? ` · next: ${cp.socket.length} to socket, ${cp.album.length} to paste, ${cp.recycle.length} kinds to recycle` : ''}`); }
     { const fp = forgeOpen() && roomsLive ? forgePlan() : null, st = fp && forgeStep(fp); h += rowT('forge', fp ? `${st ? 'next: ' + esc(forgeText(st)) : fp.craft.length ? `saving for ${esc((data().items[fp.craft[0].id] || {}).name)} (${shards(fp.craft[0].weapon)}/${fp.craft[0].n})` : 'nothing to do'} · fragments ${shards(false)} armor, ${shards(true)} weapon` : '<span class="n-dim">Forge locked in game</span>'); }
     h += rowT('refine', !forgeOpen() ? '<span class="n-dim">Forge locked in game (Lv 25 and an NPC request)</span>' : rn ? `next: ${esc(rn.m.name)} ${esc(rn.name)} +${rn.l + 1} · ${fmtN(rn.z)} z, ${bagCount(rn.ore)}/${rn.n} ${rn.ore} · ${rp.length} left` : 'nothing left to refine');
     h += '<h4>Mercenary healer</h4>';
@@ -2472,7 +2552,7 @@
   }
   if (window.NVA && window.NVA.stop) window.NVA.stop(); // re-injection replaces the old instance
   window.NVA = {
-    state: S, phase, decideRoom, objectives, trackerLines, forecast, mapContext, talentPlan, mercWants, cash, refinePlan, bossPlan, setBossRooms: (x) => { bossRooms = x; }, partyDps, forgePlan, forgeStep, potionWant, spWant, modeTarget, modeRec, trackMode, mapValue, estimate, materialKeep, data, partyWants, planSlots, skillsDiff, wantedRotation, codex: () => codexSnap, lastRun, config: cfg, memory: mem, log: logLines, tick, propsWith, version: VERSION,
+    state: S, phase, decideRoom, objectives, trackerLines, forecast, mapContext, talentPlan, mercWants, cash, refinePlan, bossPlan, setBossRooms: (x) => { bossRooms = x; }, partyDps, cardPlan, cardValue, forgePlan, forgeStep, potionWant, spWant, modeTarget, modeRec, trackMode, mapValue, estimate, materialKeep, data, partyWants, planSlots, skillsDiff, wantedRotation, codex: () => codexSnap, lastRun, config: cfg, memory: mem, log: logLines, tick, propsWith, version: VERSION,
     stop() { timers.forEach(clearInterval); const el = document.getElementById('nva-panel'); if (el) el.remove(); },
   };
   boot();

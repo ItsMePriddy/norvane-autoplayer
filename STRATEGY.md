@@ -224,6 +224,8 @@ Line = (highest level)² × 25 (setting): 10k at Lv 20, 40k at Lv 40, 90k at Lv 
 
 * **Bosses (v1.8.0):** each mini-boss or MVP is fought once, weakest first, when it should take under 8 min and one hit is at most 12% of the tank's HP. A loss costs only the cooldown and is retried at 12% more power. Beaten bosses are then collected from the queue whenever they are ready (60-90 min for minis, 2-4 h for MVPs): same loot, no exp, and the hunt goes on. Three beaten minis open the MVP rooms.
 
+* **Cards (v1.9.0):** socketing is free, so every card with a real effect for its wearer goes into current-family gear. A card comes back only when its piece is sold or dismantled, and a piece with cards cannot be used for fusion, so weak cards go to the album instead (one of each, reversible). Once a card is in the album, spare copies recycle for 10,000-30,000 zeny each. Strong cards and padlocked cards are never recycled. Album rewards start at 10 cards; 75 give 5% exp.
+
 ## Things the script leaves to you
 
 * **MVPs, mini-bosses, the Queue, the Tower.** The rebirth trial needs an MVP level 80+ kill; the Tower needs 3 chars at 50+. Run these yourself (the script won't interrupt them).

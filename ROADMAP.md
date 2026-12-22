@@ -15,8 +15,8 @@ Status: [x] done and seen working live Â· [~] partly done or not verified live Â
 | [~] | Codex (maps, gear) | paid tiers only when rich and under 2 h of measured income |
 | [x] | Talents | value per zeny |
 | [~] | Forge: craft, fuse, affixes, dismantle | v1.7.0: planner tested on a copy of real gear; 2 weapons + 5 armor pieces crafted live; the armor stayed unworn at +0, so v1.8.1 refines fresh pieces to +4 first. Later: MVP coins (6) max out one affix; craft copies of a weapon as fusion food |
-| [ ] | Cards: socket, album, recycle | |
-| [~] | Mini-bosses, MVPs, boss queue | v1.8.0: fight once, then collect; first live win: Eclipse (Lv 31) in 145 s without losses. Dead Branch (random boss for zeny) not used: 960k z |
+| [~] | Cards: socket, album, recycle | v1.9.0: useful cards into current gear, one of each other card to the album, spares recycled (10k z up to Lv 40, 20k to Lv 80, 30k bosses). A socketed card only returns when its piece is sold or dismantled |
+| [~] | Mini-bosses, MVPs, boss queue | v1.8.0: fight once, then collect; live: Eclipse in 145 s, Munak in 105 s, full cycle seen; first collection due after 60 min. Dead Branch (random boss for zeny) not used: 960k z |
 | [ ] | Champions, Treasure Maps, map Domain | |
 | [ ] | Kitchen and food | |
 | [ ] | Boss shop (MVP coins), boxes | |
