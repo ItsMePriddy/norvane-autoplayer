@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.6.2
+// @version      1.6.3
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.6.2';
+  const VERSION = '1.6.3';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -1329,7 +1329,7 @@
     for (const c of cands) {
       if (opened >= 3) break; // up to 3 tiers per run
       const ch = cash(); // tiers cost 120k-1.9M for 0.5-4% exp: only from a full purse, and never many hours of income
-      if (ch.mode !== 'rich' || (ch.net !== null && c.price > cfg.codexMaxHours * ch.net)) continue;
+      if (ch.mode !== 'rich' || ch.net === null || c.price > cfg.codexMaxHours * ch.net) continue; // net is null for 5 min after a reload: wait
       if (party().zeny - c.price < cfg.zenyReserve) { if (!pendingCodex) pendingCodex = c; continue; }
       cp().onAbrirDegrau(c.room, c.u); await sleep(150);
       if ((party().codexDegrausPagos || {})[c.room + '#' + c.u]) {
