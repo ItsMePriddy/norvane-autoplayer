@@ -1,0 +1,40 @@
+# Roadmap and working notes
+
+Read this first in a new thread. One line per mechanic: what the script does, what is known, what is next.
+Status: [x] done and seen working live · [~] partly done or not verified live · [ ] not automated · [-] left to the player on purpose.
+
+## Mechanics
+
+| | Mechanic | State and next step |
+|---|---|---|
+| [x] | Map choice | trial > catch-up > loot when short > gear > exp |
+| [~] | Hunting mode (Together / Spread / Puller) | fixed setting today; next: measured switching per map |
+| [~] | Potions | HP: cheaper with a healer. SP: fighters stop buying when over 40% of income; automatic trigger not yet seen live |
+| [x] | Selling, padlocks | live: 184k from the old pile, 91 drops padlocked |
+| [x] | Refining | live: all worn pieces +4, weapons +7; keeps 250 Elunium |
+| [~] | Codex (maps, gear) | paid tiers only when rich and under 2 h of measured income |
+| [x] | Talents | value per zeny |
+| [ ] | Forge: craft, fuse, affixes, dismantle | |
+| [ ] | Cards: socket, album, recycle | |
+| [ ] | Mini-bosses, MVPs, boss queue | |
+| [ ] | Champions, Treasure Maps, map Domain | |
+| [ ] | Kitchen and food | |
+| [ ] | Boss shop (MVP coins), boxes | |
+| [ ] | Dailies, weeklies, presence, season pass | quests claimed today; rest unchecked |
+| [ ] | Tower, relics | from Lv 70 |
+| [ ] | Homunculus, guild, arena | |
+| [ ] | Offline map | |
+| [-] | Chat, donations, account, party slots over 100k | the player's call |
+
+## Rules learned the hard way
+
+* Party power is hidden in a narrow window. Never treat an unreadable value as 0.
+* Rates are unknown for 5 min after a reload. Unknown income means: do not spend.
+* Items without a price are fusion drops. The game's own "sell on drop" does not protect them.
+* The game's exp counter follows one character; compare kills, not exp. All exp carries a flat ×0.05 rate.
+* Test on throwaway saves for anything destructive. On a real save, only let the script play; never edit state.
+* The game keeps one side when a save runs in two places. One browser at a time.
+
+## Reading the game bundle
+
+Download `assets/index-*.js`. The object that holds `sellAllMaterials:` maps readable names to minified functions (about 900 of them): start there.

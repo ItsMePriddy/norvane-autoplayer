@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.6.3
+// @version      1.6.4
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.6.3';
+  const VERSION = '1.6.4';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -316,7 +316,9 @@
     return list.slice(0, Math.max(1, p.slots));
   };
   const lineOf = (m) => LINE_OF[m.jobId] || 'novice';
-  const partyPower = () => { const el = $('.jg-poder'); const n = el && parseInt(el.textContent.replace(/\D/g, ''), 10); return Number.isFinite(n) ? n : 0; };
+  // A narrow window hides the number: use the last one seen, never 0 (0 sent a Lv 42 party to a Lv 15 map).
+  const powerSeen = () => { const el = $('.jg-poder'); const n = el ? parseInt(el.textContent.replace(/\D/g, ''), 10) : NaN; return Number.isFinite(n) ? n : null; };
+  const partyPower = () => { const n = powerSeen(); if (n !== null) { if (n !== mem.power) { mem.power = n; saveMem(); } return n; } return mem.power || 0; };
   let roomsLive = null; // harvested from the Hunt window
   function roomTable() {
     if (roomsLive) {
@@ -1486,6 +1488,7 @@
   }
   function decideRoom() {
     const { field, lvAvg, P, eligible, topFam, needy, rows } = mapContext();
+    if (powerSeen() === null && mem.power === undefined) return { room: S().progress.roomId, why: 'waiting: party power is not on screen (window too narrow)' };
     if (!eligible.length) return { room: 'room_poring', why: 'nothing eligible yet' };
 
     if (cfg.mapMode === 'manual' && cfg.manualRoom) return { room: cfg.manualRoom, why: 'manual' };
