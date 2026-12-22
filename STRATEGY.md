@@ -45,7 +45,8 @@ Stops driving the UI for 20 s whenever you click or type, so you can play alongs
 
 ## Map choice (the core rule)
 
-* **Every map drops gear sets for exactly 2 class lines** (plus Training Grounds for all). Gear drops only for lines someone in the party wears, picked at random among them.
+* **Every map of a gear tier drops the same sets**, for the classes in your field, picked at random. (Decoded from the drop roll in the Dec 21 game build. Earlier versions of this file said each map serves only 2 class lines; the lines in the table below are the map's own label, not a limit.)
+* **Set pieces get rare from Lv 30 maps up:** the drop factor falls from 0.2 (maps up to Lv 15) to 0.04 (Lv 30+). With 3 class lines in the field, one specific armor piece is about 1 in 9,000 kills of set-dropping monsters on a Lv 40-59 map.
   Lines: guardian = Swordsman/Knight/Crusader · arcane = Mage/Wizard/Sage · devout = Acolyte/Priest/Monk · ranger = Archer/Hunter/Bard/Dancer · merchant = Merchant/Blacksmith/Alchemist · shade = Thief/Assassin/Rogue.
 * **Power ≈ gear tier.** Map recommended power = 100 × (tier+1) + 30: Jellopy 130, Field 230, Hollow 330, Ember 430, Shadow 530, Ruin 630, Storm 730, Zenith 830. Rarity +10, each affix +10, each refine +6 per piece.
 * **Exp:** each kill gives `base × (1 + 5% × (members−1))`, split evenly (or 65% to the leader). Full exp while monsters are 0–10 levels above you; beyond +10 it drops 5%/level (floor 25%).
@@ -53,7 +54,7 @@ Stops driving the UI for 20 s whenever you click or type, so you can play alongs
 
 Script logic: eligible = unlocked, ≤ party avg level + 3, and gear not more than one tier behind.
 1. A trial/request/daily objective on a map → go there (rotates maps for the Acolyte/Priest "different maps" trials).
-2. Someone lacks 8/10 pieces of the best eligible set → the map of that tier whose 2 lines cover the most missing pieces.
+2. Someone has fewer than 8/10 slots covered for the best eligible set → the best EXP map of that tier. A slot is covered when the character wears that set (or better), or when the party owned the piece and "Equip best" kept something stronger. The hunt ends after 15,000 kills on that tier's maps (Settings: "Stop hunting a set after this many kills"); a character who joins later gets their own 15,000.
 3. Otherwise → the highest EXP-tagged map.
 4. Two wipes on a map within 15 min → that map is benched for 30 min.
 
@@ -203,6 +204,8 @@ Alternatives: swap slot 5 to **Merchant → Blacksmith** if you want more drops 
 * Offline map: pick an EXP map in Hunt › Offline (offline gives 90% exp/zeny, no cards/coins).
 
 ## Tested
+
+v1.5.2 (map logic run against a simulated party, old and new code side by side): a Lv 38 party with 4-6 of 10 Hollow pieces and 100,000 kills stays on the gear map with v1.5.1 and moves to EXP with v1.5.2. Also checked: owned-but-unworn pieces count, a newcomer gets their own hunt, 0 = never stop. Loaded in the live game on a throwaway save. Not tested on the real save.
 
 v1.4 (a real save, in the app's browser pane): plan v5 matched the existing Swordsman to the tank slot, the Acolyte to Priest, both Archers to the Hunter slots, the Mage 30 to Wizard and the Merchant to Blacksmith. The field stayed tank + Acolyte + 2 Archers, hunting mode went to Together, and the Mage's rotation became Fire Ball 2+ › Fire Bolt (Thunderstorm not learned yet), set through the combat window opened from the party window. Characters outside the plan stay on the bench.
 

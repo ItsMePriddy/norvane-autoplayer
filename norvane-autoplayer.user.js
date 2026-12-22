@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.5.1
+// @version      1.5.2
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.5.1';
+  const VERSION = '1.5.2';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -77,6 +77,7 @@
   ];
   // Gear families in tier order. Recommended power of a map = 100 * (tier + 1) + 30.
   const FAMILIES = ['jellopy', 'field', 'hollow', 'ember', 'shadow', 'ruin', 'storm', 'zenith'];
+  const SET_SLOTS = ['weapon', 'armor', 'shield', 'head_top', 'head_mid', 'head_low', 'garment', 'shoes', 'accessory1', 'accessory2'];
   const recPower = (fam) => 100 * (FAMILIES.indexOf(fam) + 1) + 30;
 
   // Which gear line each job wears (map sets drop per line).
@@ -188,7 +189,8 @@
     manualRoom: '',
     levelAbove: 3,          // allow maps up to this many levels above the party average
     minStayMin: 4,          // minutes before switching to another (non-urgent) map
-    fullSetPieces: 8,       // a character counts as geared when it wears this many pieces (of 10)
+    fullSetPieces: 8,       // a character counts as geared when this many slots (of 10) are filled or were already offered
+    gearKills: 15000,       // stop hunting a gear set after this many kills on its maps (0 = never stop)
     catchUpGap: 15,         // level gap that triggers leader (65% exp) catch-up
     rateWindowMin: 20,      // rates (exp/h, zeny/h) are measured over this many recent minutes
     ui: { tab: 'overview', min: false, x: null, y: null },
@@ -319,16 +321,56 @@
     }
     return ROOMS_STATIC.map(([id, lv, fam, lines, exp]) => ({ id, lv, fam, lines: lines.split(','), exp: !!exp, name: id }));
   }
-  // Set pieces a member wears of family index >= famIdx.
-  function setPieces(m, famIdx) {
-    let n = 0;
-    for (const inst of m.equipmentInventory || []) {
-      if (!Object.values(m.equipped || {}).includes(inst.instanceId)) continue;
-      const mm = /^set_([a-z]+)_/.exec(inst.itemId || '');
-      if (mm && FAMILIES.indexOf(mm[1]) >= famIdx) n++;
+  // "Equip best" keeps an upgraded older piece when it scores higher, so a set piece the party owns may
+  // never be worn. A set piece still in the bag after equipping has been offered to its class line: that
+  // slot counts as covered. Remembered, because the bag gets sold and handed in to the Codex.
+  const bagSince = new Map();
+  function noteSetPieces() {
+    mem.setSeen = mem.setSeen || {};
+    const now = Date.now(); let changed = false;
+    const bag = party().equipmentInventory || [];
+    const here = new Set(bag.map((e) => e.instanceId));
+    for (const id of bagSince.keys()) if (!here.has(id)) bagSince.delete(id);
+    for (const e of bag) {
+      const mm = /^set_([a-z]+)_([a-z]+)_([a-z_0-9]+)$/.exec(e.itemId || '');
+      if (!mm || !SET_SLOTS.includes(mm[3])) continue; // extra weapon types (mace, spear...) do not fill the slot
+      if (!bagSince.has(e.instanceId)) bagSince.set(e.instanceId, now);
+      const k = mm[1] + ':' + mm[2];
+      if (now - bagSince.get(e.instanceId) < 2 * 60000 || (mem.setSeen[k] || []).includes(mm[3])) continue;
+      (mem.setSeen[k] = mem.setSeen[k] || []).push(mm[3]); changed = true;
     }
-    return n;
+    if (changed) saveMem();
   }
+  // Slots (of 10) where a member wears the set, a better one, or passed on an owned piece of it.
+  function coveredSlots(m, idx) {
+    const got = new Set();
+    const inv = m.equipmentInventory || [];
+    for (const [slot, id] of Object.entries(m.equipped || {})) {
+      const inst = id && inv.find((x) => x.instanceId === id);
+      const mm = inst && /^set_([a-z]+)_/.exec(inst.itemId || '');
+      if (mm && FAMILIES.indexOf(mm[1]) >= idx) got.add(slot);
+    }
+    for (const slot of (mem.setSeen || {})[FAMILIES[idx] + ':' + lineOf(m)] || []) got.add(slot);
+    return got.size;
+  }
+  // Kills on all maps of a gear family (every map of a family drops the same sets), null until the maps are read.
+  function familyKills(idx) {
+    if (!roomsLive) return null;
+    const mk = party().mobKills || {}; const ids = new Set();
+    for (const x of Object.values(roomsLive)) if (x && x.mobIds && x.setTematico && x.setTematico.familia === FAMILIES[idx]) x.mobIds.forEach((id) => ids.add(id));
+    return [...ids].reduce((a, id) => a + (mk[id] || 0), 0);
+  }
+  // Kills a member has had for finding a set. Characters present at the first run count all past kills;
+  // later ones start counting when they first hunt that family.
+  function gearHuntKills(m, idx) {
+    const k = familyKills(idx); if (k === null) return 0;
+    if (!mem.gearBase) { mem.gearBase = {}; mem.gearOld = party().members.map((x) => String(x.id)); saveMem(); }
+    if (mem.gearOld.includes(String(m.id))) return k;
+    const key = m.id + ':' + FAMILIES[idx];
+    if (mem.gearBase[key] === undefined) { mem.gearBase[key] = k; saveMem(); }
+    return k - mem.gearBase[key];
+  }
+  const gearDone = (m, idx) => coveredSlots(m, idx) >= cfg.fullSetPieces || (cfg.gearKills > 0 && gearHuntKills(m, idx) >= cfg.gearKills);
   // Match characters to plan slots (sticky once set). Per free slot, best candidate first:
   // already that second class > still that first class > anyone of that class line;
   // ties go to the highest level. Novices then take the remaining slots in plan order.
@@ -1118,10 +1160,11 @@
     });
     const eligible = rows.filter((r) => r.st === 'ok');
     const topFam = eligible.length ? Math.max(...eligible.map(famIdx)) : 0;
-    const needy = field.filter((m) => m.jobId !== 'novice' && setPieces(m, topFam) < cfg.fullSetPieces);
+    const needy = field.filter((m) => m.jobId !== 'novice' && !gearDone(m, topFam));
+    // The drop roll uses the gear family and the field's classes, not the map: any map of the family will do.
     for (const r of eligible) {
       if (famIdx(r) !== topFam) continue;
-      r.score = needy.filter((m) => r.lines.includes(lineOf(m))).reduce((a, m) => a + (10 - setPieces(m, topFam)), 0);
+      r.score = needy.reduce((a, m) => a + Math.max(1, 10 - coveredSlots(m, topFam)), 0);
     }
     return { p, field, lvAvg, unlockLv, P, powerTier, rows, eligible, topFam, needy };
   }
@@ -1153,16 +1196,14 @@
     if (tp) return tp;
     const cu = catchUpPick(rows, field);
     if (cu) return cu;
-    // Gear: who lacks the set of the best family we can farm?
-    const gearRooms = eligible.filter((r) => r.score > 0).map((r) => ({ r, score: r.score }))
-      .sort((a, b) => b.score - a.score || (b.r.lv - a.r.lv) || (b.r.exp - a.r.exp));
-    const expRooms = eligible.slice().sort((a, b) => (b.exp - a.exp) || (b.lv - a.lv));
-    if ((cfg.mapMode === 'gear' || cfg.mapMode === 'auto') && gearRooms.length && cfg.mapMode !== 'exp') {
-      const g = gearRooms[0];
-      return { room: g.r.id, why: `gear: ${FAMILIES[topFam]} set for ${needy.filter((m) => g.r.lines.includes(lineOf(m))).map((m) => m.name).join(', ')}` };
+    // Highest EXP-tagged map we qualify for (falls back to the highest map).
+    const bestExp = (pool) => { const l = pool.slice().sort((x, y) => (y.exp - x.exp) || (y.lv - x.lv)); return l.filter((r) => r.lv <= lvAvg + 1)[0] || l[0]; };
+    // Gear: who lacks the set of the best family we can farm? Every map of it drops the same sets: take the best exp one.
+    const gearRooms = eligible.filter((r) => r.score > 0);
+    if ((cfg.mapMode === 'gear' || cfg.mapMode === 'auto') && gearRooms.length) {
+      return { room: bestExp(gearRooms).id, why: `gear: ${FAMILIES[topFam]} set for ${needy.map((m) => `${m.name} ${coveredSlots(m, topFam)}/10`).join(', ')}` };
     }
-    // Exp: highest EXP-tagged map we qualify for (falls back to highest map).
-    const best = expRooms.filter((r) => r.lv <= lvAvg + 1)[0] || expRooms[0];
+    const best = bestExp(eligible);
     return { room: best.id, why: `exp (power ${P}, avg lv ${lvAvg.toFixed(0)})` };
   }
   let roomSince = 0, lastRoom = null; // 0: the first decision after loading may switch right away
@@ -1195,6 +1236,7 @@
     if (st.progress.torre || ph === 'boss' ) { status = 'tower / boss fight: map choice paused'; return; } // never interrupt tower/boss runs
     if (userBusy() || anyModalOpen()) return;
     if (!roomsLive && due('harvestRooms', 30000)) { if (await openMapList()) await closeModals(); }
+    noteSetPieces();
     const d = decideRoom();
     lastDecision = Object.assign({ t: Date.now(), from: cur }, d);
     status = d.room === cur ? `stay on ${roomName(cur)}: ${d.why}` : `${roomName(cur)} → ${roomName(d.room)}: ${d.why}`;
@@ -1582,7 +1624,7 @@
       const f = memberForecast(m, R);
       const pl = f.pl;
       const rb = f.r.base, rj = f.r.job;
-      const topPieces = setPieces(m, mc.topFam);
+      const topPieces = coveredSlots(m, mc.topFam); const gk = gearHuntKills(m, mc.topFam);
       h += `<div class="n-card"><div class="n-hdr"><b>${esc(m.name)}</b><span>${jobLabel(m)}${pl ? ` <span class="n-dim">→ ${title(pl.second)} · ${esc(pl.role)}</span>` : ' <span class="n-dim">(not in plan)</span>'}</span>
         <span style="margin-left:auto" class="${field.has(m.id) ? 'n-good' : 'n-dim'}">${field.has(m.id) ? 'hunting' : 'bench'}${m.alive === false ? ' · <span class="n-bad">down</span>' : ''}</span></div>
         <div class="n-two">
@@ -1590,7 +1632,7 @@
           <div>${bar(f.jobPct, `Job ${m.jobLevel}/${f.maxJob} · ${Math.floor(f.jobPct * 100)}% · next ${fmtEta(f.etaJob).replace(/<[^>]+>/g, '')}`, 'n-j')}<span class="n-dim">${rj != null ? fmtN(rj) + ' job exp/h' : 'rate: measuring'}</span></div>
         </div>
         ${rowT(fmtEta(f.next.eta), 'Next: ' + esc(f.next.text))}
-        <div class="n-dim" style="margin-top:2px">Gear: ${f.gear.best ? `${title(f.gear.best)} set ${f.gear.n}/10` : 'no set pieces'}${mc.eligible.length && LINE_OF[m.jobId] !== 'novice' ? ` · ${title(FAMILIES[mc.topFam])} (best farmable) ${topPieces}/10` : ''} · line ${LINE_LABEL[lineOf(m)]} · build <b>${esc(m.buildId || (m.escolhaDeBuildPendente ? 'pending' : 'none'))}</b>${m.prova ? ` · <span class="n-warn">${title(m.prova.classe)} trial</span>` : ''}</div>
+        <div class="n-dim" style="margin-top:2px">Gear: ${f.gear.best ? `${title(f.gear.best)} set ${f.gear.n}/10` : 'no set pieces'}${mc.eligible.length && LINE_OF[m.jobId] !== 'novice' ? ` · ${title(FAMILIES[mc.topFam])} (best farmable) ${topPieces}/10 slots covered${gearDone(m, mc.topFam) ? ', <span class="n-good">done</span>' : cfg.gearKills > 0 ? `, ${fmtN(gk)}/${fmtN(cfg.gearKills)} kills` : ''}` : ''} · line ${LINE_LABEL[lineOf(m)]} · build <b>${esc(m.buildId || (m.escolhaDeBuildPendente ? 'pending' : 'none'))}</b>${m.prova ? ` · <span class="n-warn">${title(m.prova.classe)} trial</span>` : ''}</div>
       </div>`;
     }
     return h;
@@ -1601,7 +1643,7 @@
     const lines = new Set(mc.field.map(lineOf));
     const stLabel = { ok: '<span class="n-good">usable</span>', locked: 'locked', benched: '<span class="n-bad">benched</span>', 'too high': '<span class="n-warn">level too high</span>', 'low power': '<span class="n-warn">power too low</span>', 'gear tier': '<span class="n-warn">gear tier too high</span>' };
     let h = `<div class="n-dim" style="margin-bottom:4px">Avg level <b>${mc.lvAvg.toFixed(1)}</b> · unlocked to Lv <b>${mc.unlockLv}</b> · power <b>${mc.P}</b> · mode <b>${cfg.mapMode}</b> · may go ${cfg.levelAbove} Lv above avg<br>
-      Gear lines hunting: ${[...lines].map((l) => `<span class="n-tag n-hit">${LINE_LABEL[l]}</span>`).join('')} · gear score = missing ${title(FAMILIES[mc.topFam])} pieces that map can drop for the party</div>`;
+      Gear lines hunting: ${[...lines].map((l) => `<span class="n-tag n-hit">${LINE_LABEL[l]}</span>`).join('')} · gear score = missing ${title(FAMILIES[mc.topFam])} slots in the party (every map of a gear tier drops the same sets, for your field classes)</div>`;
     if (d) h += rowT('pick', `<b>${esc(roomName(d.room))}</b>: ${esc(d.why)} <span class="n-dim">(${fmtDur(Date.now() - d.t)} ago)</span>`);
     const showLocked = cfg.ui.showLocked;
     let lockedShown = 0, lockedHidden = 0;
@@ -1639,9 +1681,6 @@
     });
     const off = p.members.filter((m) => mem.planOf[m.id] === undefined);
     if (off.length) h += '<h4>Not in plan (left to you)</h4>' + off.map((m) => rowT('', `${esc(m.name)} · ${jobLabel(m)} ${m.level}/${m.jobLevel}`)).join('');
-    const planLines = new Set(cfg.plan.map((x) => LINE_OF[x.first]));
-    const both = roomTable().filter((r) => r.lines.length <= 3 && r.lines.filter((l) => planLines.has(l)).length >= 2);
-    h += '<h4>Maps that drop gear for two of the plan\'s lines</h4>' + (both.length ? both.map((r) => rowT('Lv ' + r.lv, `${esc(roomName(r.id))} <span class="n-dim">${title(r.fam)} · ${r.lines.map((l) => LINE_LABEL[l]).join(' + ')}</span>`)).join('') : '<div class="n-dim">none</div>');
     return h;
   }
 
@@ -1691,7 +1730,8 @@
         <label>Hunting mode</label><select data-c="huntMode">${opt('puxar', cfg.huntMode, 'Puller')}${opt('junto', cfg.huntMode, 'Together')}${opt('espalhado', cfg.huntMode, 'Spread')}</select>
         ${num('levelAbove', 'Max levels above party average', 0, 20)}
         ${num('minStayMin', 'Minutes before a non-urgent map switch', 0, 120)}
-        ${num('fullSetPieces', 'Set pieces that count as "geared" (of 10)', 1, 10)}
+        ${num('fullSetPieces', 'Set slots that count as "geared" (of 10)', 1, 10)}
+        ${num('gearKills', 'Stop hunting a set after this many kills (0 = never)', 0, 1000000)}
         ${num('catchUpGap', 'Level gap that starts 65% catch-up', 3, 99)}
         ${num('rateWindowMin', 'Minutes used to measure rates', 2, 90)}
       </div>
