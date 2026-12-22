@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.6.0
+// @version      1.6.1
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.6.0';
+  const VERSION = '1.6.1';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -725,11 +725,14 @@
 
   // Most any NPC trial or request asks for (decoded). Twice that stays in the bag.
   const QUEST_ITEMS = { jellopy: 10, sticky_mucus: 5, wing_of_fly: 3, feather: 10, clover: 10, green_herb: 10, carrot: 20, horn: 20, worm_peelings: 10, garlet: 20, spawn: 5, sticky_webfoot: 5, candy: 10, piece_of_cake: 5, iron: 3, shell: 10, poison_spore: 10, scell: 10, fluff: 10, iron_ore: 5, phracon: 10, meat: 20, honey: 5 };
+  // Total each material costs across the Kitchen's 60 recipe levels (decoded; opens at Lv 50). That much stays.
+  const COOK_ITEMS = { grasshopper_s_leg: 10, sticky_webfoot: 35, green_herb: 140, shining_scales: 80, wooden_block: 30, wild_boar_s_mane: 55, pumpkin_head: 100, leaflet_of_aloe: 75, chinese_ink: 30, thin_n_long_tongue: 50, aloebera: 20, spawn: 8, mushroom_spore: 210, bat_wing: 15, nipper: 25, pumpkin: 10, fatty_chubby_earthworm: 10, tentacle: 15, animal_blood: 13, fish_tail: 50, dragon_train: 50, mementos: 70, raccoon_leaf: 25, coconut_fruit: 10, clover: 205, scales_shell: 30, fin: 15, honey_jar: 10, izidor: 3 };
   const ORES = ['phracon', 'emveretarcon', 'oridecon', 'elunium'];
   // How many of each material must stay: open Codex tiers, dailies, NPC quests.
   function materialKeep() {
     const D = data(); const keep = {};
     for (const [id, n] of Object.entries(QUEST_ITEMS)) keep[id] = 2 * n;
+    for (const [id, n] of Object.entries(COOK_ITEMS)) keep[id] = Math.max(keep[id] || 0, n);
     for (const o of ((party().diarias || {}).lista) || []) if (o.tipo === 'coleta' && o.chave && !o.entregue) keep[o.chave] = (keep[o.chave] || 0) + (o.alvo || 0);
     for (const r of Object.values(roomsLive || {})) {
       if (!r || !r.mobIds) continue;
@@ -737,6 +740,24 @@
       if (t && t.open) for (const it of t.itens) keep[it.itemId] = (keep[it.itemId] || 0) + Math.max(0, it.pede - it.entregue);
     }
     return keep;
+  }
+  // "Sell on drop" would also sell champion/boss drops used for set fusion (they have no price, so ~5 z)
+  // and Kitchen ingredients. The game's own padlock stops that; ingredients unlock once there are enough.
+  async function lockKeepers(bag) {
+    const { items } = data(); const isLocked = (id) => ((party().autoSell || {}).excludedItemIds || []).includes(id);
+    const flip = async (id, sellable) => { const h = bag(); if (!h || !h.onToggleItemAutoSell) return false; h.onToggleItemAutoSell(id, sellable); await sleep(30); return isLocked(id) !== sellable; };
+    mem.cookLock = mem.cookLock || {}; let n = 0;
+    for (const it of Object.values(items)) {
+      if (it.type !== 'material') continue;
+      const enough = COOK_ITEMS[it.id] ? bagCount(it.id) >= COOK_ITEMS[it.id] : null;
+      if (enough === true && mem.cookLock[it.id] && isLocked(it.id)) { await flip(it.id, true); delete mem.cookLock[it.id]; saveMem(); continue; }
+      if (isLocked(it.id) || (it.sellPrice && enough !== false)) continue;
+      if (!await flip(it.id, false)) return false;
+      if (enough === false) mem.cookLock[it.id] = 1;
+      n++;
+    }
+    if (n) { saveMem(); log(`sell: padlocked ${n} fusion drops and Kitchen ingredients so they are never sold`); }
+    return true;
   }
   // Materials only pile up in the bag unless "sell on drop" is on; that switch already spares what open
   // Codex tiers and active quests need. The pile from before is sold here, surplus refining ore too.
@@ -747,6 +768,7 @@
     const bag = () => firstProps('onSellOne', (p) => typeof p.onSellAteOTeto === 'function') || firstProps('onSellOne');
     if (!bag()) return;
     const conf = party().autoSell || {};
+    if (!await lockKeepers(bag)) return; // never switch selling on with fusion drops unprotected
     if (!conf.enabledOnline) {
       if (!bag().onAutoSellOnlineToggle) return; // unlocks at Lv 10
       bag().onAutoSellOnlineToggle(true); await sleep(200);
@@ -756,7 +778,7 @@
     const before = party().zeny; let kinds = 0;
     for (const e of (party().inventory || []).slice()) {
       const it = items[e.itemId];
-      if (!it || it.type !== 'material' || e.itemId === 'traco_de_talento') continue;
+      if (!it || it.type !== 'material' || e.itemId === 'traco_de_talento' || !it.sellPrice) continue; // no price = champion and boss drops for fusion
       const ore = ORES.includes(e.itemId);
       const locked = ((party().autoSell || {}).excludedItemIds || []).includes(e.itemId);
       if (locked && !ore) continue; // locked by the player (or by the game): never sold

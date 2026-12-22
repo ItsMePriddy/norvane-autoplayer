@@ -35,7 +35,7 @@ Console helpers (F12): `NVA.talentPlan()`, `NVA.mercWants()`, `NVA.partyWants()`
 | builds | Picks the plan's build when a character has none, and swaps to the second-class build right after a promotion it watched (that swap is free). Never touches builds you set yourself. |
 | equip | "Equip best" on every character every 90 s. |
 | sell | The game's "sell gear up to configured rarity" every 3 min (uses YOUR auto-sell settings). |
-| materials | Turns on the game's "sell material on drop" (Lv 10) and sells the pile already in the bag. Open Codex tiers, quests and refining keep what they need; items you locked are never sold. |
+| materials | Turns on the game's "sell material on drop" (Lv 10) and sells the pile already in the bag. Open Codex tiers, quests and refining keep what they need; items you locked are never sold. It padlocks champion/boss drops used for set fusion and Kitchen ingredients first (v1.6.1), because the game's switch would sell those too. |
 | refine | Worn set gear to +4 (never fails), weapons of the current tier to the safe limit, armor too when cash is rich. Needs the Forge unlocked. |
 | potions | A cheaper HP potion while someone heals and nobody died in the last 3 h. A potion you picked yourself is left alone. |
 | cash | Hunts the best-paying map while zeny is short (see Cash). |
