@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.13.2
+// @version      1.14.0
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.13.2';
+  const VERSION = '1.14.0';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -1345,32 +1345,53 @@
     return cfg.plan.map((pl, i) => ({ i, pl, m: by[i] || null }));
   }
   // ---- hunting mode, measured ----
-  // Which of the three is fastest depends on the map, the party and its gear, so each is tried twice for
-  // 4 min (the first 45 s after a switch do not count) and the best kills/h stays. A wipe drops a mode.
-  // Party, SP-potion rule, 15% more power or 2 days start a new test.
-  const MODES = ['espalhado', 'junto', 'puxar']; // in test order: Spread won by 25-35% in the game's engine
-  const MODE_MS = 4 * 60000, MODE_ROUNDS = 2;
+  // Which of the three is best depends on the map, the party and its gear, so each is tried twice for 4 min
+  // (the first 45 s after a switch do not count). The score is kills/h minus what the potions cost: in the game's
+  // engine Spread always kills fastest, but where monsters hit hard it can drink 1M zeny/h more than Together.
+  // A clearly worse mode is out after 90 s, a wipe drops a mode. The chosen mode stays measured, so the choice
+  // follows the party. Another party, the SP-potion rule, 15% more power or 2 days start a new test.
+  const MODES = ['espalhado', 'junto', 'puxar']; // in test order: Spread is the fastest
+  const MODE_MS = 4 * 60000, MODE_ROUNDS = 2, MODE_HOLD = 10 * 60000;
+  const MODE_COST = { rich: 0.25, ok: 0.5, low: 1 }; // weight of potion cost / income against speed
   const modeKey = () => [S().progress.roomId, fieldMembers().map((m) => m.jobId).sort().join('+'), (mem.spThrift || {}).on ? 'thrift' : 'full'].join('|');
   function modeRec() {
-    mem.modes = mem.modes || {}; const k = modeKey(); let x = mem.modes[k];
+    if (mem.modesV !== 2) { mem.modes = {}; mem.modesV = 2; } // older results have no potion cost
+    const k = modeKey(); let x = mem.modes[k];
     if (!x || Date.now() - x.t > 48 * 3600e3 || (x.power && partyPower() > x.power * 1.15)) {
       for (const o of Object.keys(mem.modes)) if (Date.now() - mem.modes[o].t > 48 * 3600e3) delete mem.modes[o];
       x = mem.modes[k] = { t: Date.now(), power: partyPower(), m: {} };
     }
     return x;
   }
-  const modeScore = (a) => (a && a.ms ? a.k / (a.ms / 3600e3) * Math.max(0.5, 1 - 0.02 * a.d / (a.ms / 3600e3)) : 0); // each death/h costs 2%
-  const calmRoom = () => !roomsLive || !!roomsLive[S().progress.roomId]; // boss rooms and the Tower are not hunts
-  // With the same party, a mode that won by 25% on two maps, and lost on none, goes straight on elsewhere.
+  const perH = (a, f) => (a && a.ms ? (a[f] || 0) / (a.ms / 3600e3) : 0);
+  // Scores of the modes measured on a map, in kills/h; K is the fastest one, the yardstick for "clearly".
+  function modeScores(x) {
+    const ms = MODES.filter((m) => (x.m[m] || {}).ms), w = MODE_COST[mem.cashMode || 'ok'];
+    const K = Math.max(1, ...ms.map((m) => perH(x.m[m], 'k'))), all = { ms: 0, g: 0 };
+    for (const m of ms) { all.ms += x.m[m].ms; all.g += x.m[m].g || 0; }
+    const income = Math.max(cashLine(), perH(all, 'g'));
+    const of = (a) => perH(a, 'k') * Math.max(0.5, 1 - 0.02 * perH(a, 'd')) - w * K * perH(a, 'c') / income; // each death/h costs 2%
+    return { K, income, w, of, s: Object.fromEntries(ms.map((m) => [m, of(x.m[m])])) };
+  }
+  // Boss rooms, Treasure Maps and the Tower are not hunts.
+  const calmRoom = () => { const r = S().progress.roomId; return !/^(mini_|mvp_|mapa_)/.test(r) && (!roomsLive || !!roomsLive[r]); };
+  const roomAtk = (id) => { const D = data(), r = roomsLive && roomsLive[id], l = D && r && r.mobIds ? r.mobIds.map((i) => D.monsters[i]).filter(Boolean) : []; return l.length ? l.reduce((a, m) => a + (m.atk || 0), 0) / l.length : null; };
+  // With the same party, a mode that won clearly on two maps, and lost on none, goes straight on elsewhere,
+  // unless the monsters hit over 35% harder than on any of those maps or the potions eat the gain.
   function modeHabit() {
-    const tail = modeKey().split('|').slice(1).join('|'), won = {};
+    const [here, ...rest] = modeKey().split('|'), tail = rest.join('|'), won = {}; let atk = 0;
     for (const [k, x] of Object.entries(mem.modes || {})) {
-      if (k.split('|').slice(1).join('|') !== tail || Date.now() - x.t > 48 * 3600e3 || !MODES.every((m) => (x.m[m] || {}).n || (x.m[m] || {}).bad)) continue;
-      const l = MODES.filter((m) => !x.m[m].bad).sort((a, b) => modeScore(x.m[b]) - modeScore(x.m[a])); if (!l.length) continue;
-      const clear = l.length < 2 || modeScore(x.m[l[0]]) >= 1.25 * modeScore(x.m[l[1]]);
-      won[l[0]] = (won[l[0]] || 0) + (clear ? 1 : 0);
+      const [room, ...r] = k.split('|');
+      if (r.join('|') !== tail || Date.now() - x.t > 48 * 3600e3 || !MODES.every((m) => (x.m[m] || {}).n || (x.m[m] || {}).bad)) continue;
+      const { K, s } = modeScores(x), l = MODES.filter((m) => !x.m[m].bad).sort((a, b) => s[b] - s[a]); if (!l.length) continue;
+      won[l[0]] = (won[l[0]] || 0) + (l.length < 2 || s[l[0]] - s[l[1]] >= 0.2 * K ? 1 : 0);
+      atk = Math.max(atk, roomAtk(room) || 0);
     }
-    const ks = Object.keys(won); return ks.length === 1 && won[ks[0]] >= 2 ? ks[0] : null;
+    const ks = Object.keys(won); if (ks.length !== 1 || won[ks[0]] < 2) return null;
+    const a = roomAtk(here); if (a && atk && a > 1.35 * atk) return null;
+    const x = (mem.modes || {})[modeKey()], y = x && x.m[ks[0]];
+    if (y && y.ms) { const q = modeScores(x); if (q.w * perH(y, 'c') / q.income > 0.25) return null; }
+    return ks[0];
   }
   function modeTarget() {
     if (cfg.huntMode !== 'auto') return cfg.huntMode;
@@ -1379,38 +1400,56 @@
     const x = modeRec(); const n = (m) => (x.m[m] || {}).n || 0;
     const open = MODES.filter((m) => !(x.m[m] || {}).bad);
     if (!open.length) return 'junto';
-    const habit = modeHabit(); if (habit && open.includes(habit)) return habit;
-    // A mode under 75% of the best after one round is out: no second round.
-    const top = Math.max(...open.map((m) => modeScore(x.m[m]))), beaten = (m) => n(m) > 0 && modeScore(x.m[m]) < 0.75 * top;
-    const todo = open.filter((m) => n(m) < MODE_ROUNDS && !beaten(m)).sort((a, b) => n(a) - n(b) || MODES.indexOf(a) - MODES.indexOf(b));
-    if (todo.length) return todo[0];
-    const best = open.slice().sort((a, b) => modeScore(x.m[b]) - modeScore(x.m[a]))[0];
-    return open.includes(cur) && modeScore(x.m[cur]) >= 0.95 * modeScore(x.m[best]) ? cur : best; // under 5% is noise
+    const done = open.every((m) => n(m)), habit = done ? null : modeHabit(); if (habit && open.includes(habit)) return habit;
+    // A mode 25% behind the best after one round is out: no second round.
+    const { K, s } = modeScores(x), top = Math.max(...open.map((m) => (n(m) ? s[m] : -Infinity)));
+    const todo = open.filter((m) => n(m) < MODE_ROUNDS && !(n(m) && s[m] < top - 0.25 * K)).sort((a, b) => n(a) - n(b) || MODES.indexOf(a) - MODES.indexOf(b));
+    if (todo.length && !x.pick) return todo[0];
+    const best = open.filter(n).sort((a, b) => s[b] - s[a])[0]; if (!best) return open[0];
+    // Settled: another mode must be 5% better, and a choice stands for 10 min.
+    if (!x.pick || !open.includes(x.pick)) { x.pick = best; x.pickT = Date.now(); saveMem(); }
+    else if (best !== x.pick && s[best] - s[x.pick] > 0.05 * K && Date.now() - x.pickT > MODE_HOLD) {
+      log(`mode: ${HUNT_LABEL[x.pick]} -> ${HUNT_LABEL[best]} on ${roomName(S().progress.roomId)} (${modeLine(x)})`); x.pick = best; x.pickT = Date.now(); saveMem();
+    }
+    return x.pick;
   }
+  const modeLine = (x) => MODES.filter((m) => (x.m[m] || {}).ms).map((m) => `${HUNT_LABEL[m]} ${fmtN(perH(x.m[m], 'k'))} kills/h, ${fmtN(perH(x.m[m], 'c'))} z/h potions`).join(' · ');
+  // The game counts potion spending per hunt and starts over at 0: add up the steps.
+  let potSpent = 0, potSeen = null;
+  function trackPotions() {
+    const c = +S().progress.zenyEmConsumiveis || 0;
+    if (potSeen !== null) potSpent += c >= potSeen ? c - potSeen : c;
+    potSeen = c;
+  }
+  const incomeNow = () => ((party().contadores || {}).zenyGanho || 0) - soldOff;
   let modeSeg = null;
   function trackMode() {
     if (cfg.huntMode !== 'auto' || phase() !== 'playing' || !calmRoom() || fieldMembers().length < 3) { modeSeg = null; return; }
     const key = modeKey(), mode = party().modoDeCacada || 'junto', now = Date.now(), alive = fieldMembers().filter((m) => m.alive).length;
-    const kills = totalKills(party());
+    const kills = totalKills(party()), start = () => ({ k: kills, c0: potSpent, g0: incomeNow(), t0: now, d: 0 });
     if (!modeSeg || modeSeg.key !== key || modeSeg.mode !== mode || now - modeSeg.seen > 60000) { modeSeg = { key, mode, from: now + 45000, k: null, d: 0, alive, seen: now }; return; }
     if (alive < modeSeg.alive) modeSeg.d += modeSeg.alive - alive;
     modeSeg.alive = alive; modeSeg.seen = now;
     if (now < modeSeg.from) return;
-    if (modeSeg.k === null) { Object.assign(modeSeg, { k: kills, t0: now, d: 0 }); return; }
-    if (now - modeSeg.t0 < MODE_MS) return;
-    const x = modeRec(); const a = x.m[mode] = x.m[mode] || { n: 0, k: 0, ms: 0, d: 0 };
-    if (a.n < MODE_ROUNDS) {
-      a.n++; a.k += kills - modeSeg.k; a.ms += now - modeSeg.t0; a.d += modeSeg.d; saveMem();
-      const open = MODES.filter((m) => !(x.m[m] || {}).bad);
-      const top = Math.max(...open.map((m) => modeScore(x.m[m])));
-      if (open.every((m) => { const q = x.m[m] || {}; return q.n >= MODE_ROUNDS || (q.n > 0 && modeScore(q) < 0.75 * top); })) log(`mode test on ${roomName(S().progress.roomId)}: ${open.map((m) => `${HUNT_LABEL[m]} ${fmtN(modeScore(x.m[m]))}/h`).join(', ')} -> ${HUNT_LABEL[modeTarget()]}`);
+    if (modeSeg.k === null) { Object.assign(modeSeg, start()); return; }
+    const x = modeRec(), a = x.m[mode] || { n: 0, k: 0, ms: 0, d: 0, c: 0, g: 0 }, ms = now - modeSeg.t0;
+    const seg = { ms, k: kills - modeSeg.k, c: potSpent - modeSeg.c0, g: Math.max(0, incomeNow() - modeSeg.g0), d: modeSeg.d };
+    if (ms < MODE_MS) {
+      if (a.n || ms < 90000 || !MODES.some((m) => m !== mode && (x.m[m] || {}).n)) return;
+      const q = modeScores(x); if (q.of(seg) > Math.max(...Object.values(q.s)) - 0.4 * q.K) return; // far behind: 90 s is enough
     }
-    Object.assign(modeSeg, { k: kills, t0: now, d: 0 });
+    const settled = !!x.pick;
+    if (a.n >= MODE_ROUNDS) for (const f of ['ms', 'k', 'c', 'g', 'd']) a[f] *= 0.5; // newer rounds weigh more
+    for (const f of ['ms', 'k', 'c', 'g', 'd']) a[f] = (a[f] || 0) + seg[f];
+    a.n++; x.m[mode] = a; saveMem();
+    const t = modeTarget();
+    if (!settled && x.pick) log(`mode test on ${roomName(S().progress.roomId)}: ${modeLine(x)} -> ${HUNT_LABEL[t]}`);
+    Object.assign(modeSeg, start());
   }
   function modeWiped() { // called on a wipe
     if (cfg.huntMode !== 'auto' || !calmRoom()) return;
     const mode = party().modoDeCacada || 'junto'; if (mode === 'junto') return; // Together is the safe fallback
-    const x = modeRec(); (x.m[mode] = x.m[mode] || { n: 0, k: 0, ms: 0, d: 0 }).bad = true; saveMem(); log(`mode: ${HUNT_LABEL[mode]} dropped on this map after a wipe`);
+    const x = modeRec(); (x.m[mode] = x.m[mode] || { n: 0, k: 0, ms: 0, d: 0, c: 0, g: 0 }).bad = true; saveMem(); log(`mode: ${HUNT_LABEL[mode]} dropped on this map after a wipe`);
   }
 
   // What the party task would change right now (also shown in the panel's "Up next").
@@ -2155,7 +2194,7 @@
       if (ph === 'playing' && inBossRoom()) { // a boss fight: hands off until it is over
         status = S().progress.mapaAntigo ? 'Treasure Map run: everything else waits' : 'boss fight: everything else waits'; lastAliveCount = null; modeSeg = null; if (F.popups) await taskPopups(); return;
       }
-      trackWipes(); trackMode();
+      trackWipes(); trackPotions(); trackMode();
       doing = 'dialogs and pop-ups'; if (F.popups) await taskPopups();
       doing = 'quests'; if (F.quests) await taskQuests();
       doing = 'job changes'; if (F.jobs) await taskJobs();
@@ -2216,7 +2255,7 @@
     for (const m of p.members) {
       ms[m.id] = { bk: m.renascido ? 'T' : 'N', b: expSoFar(baseTable(m), m.level, m.exp), jk: key(m), j: expSoFar(jobTable(m), m.jobLevel, m.jobExp) };
     }
-    samples.push({ t: now, zeny: p.zeny + spent, gain: ((p.contadores || {}).zenyGanho || 0) - soldOff, kills: totalKills(p), m: ms });
+    samples.push({ t: now, zeny: p.zeny + spent, gain: incomeNow(), pot: potSpent, kills: totalKills(p), m: ms });
     while (samples.length > 2 && now - samples[0].t > 90 * 60000) samples.shift();
     for (const l of trackerLines()) {
       if (l.alvo == null) continue;
@@ -2235,7 +2274,7 @@
     if (!last || !win.length) return out;
     const first = win[0]; out.span = last.t - first.t;
     const hrs = (a) => (last.t - a.t) / 3600e3;
-    if (out.span >= 60000) { out.zeny = (last.zeny - first.zeny) / hrs(first); out.kills = (last.kills - first.kills) / hrs(first); out.gain = (last.gain - first.gain) / hrs(first); out.cost = Math.max(0, out.gain - out.zeny); }
+    if (out.span >= 60000) { out.zeny = (last.zeny - first.zeny) / hrs(first); out.kills = (last.kills - first.kills) / hrs(first); out.gain = (last.gain - first.gain) / hrs(first); out.cost = (last.pot - first.pot) / hrs(first); } // the game's own potion counter
     for (const id of Object.keys(last.m)) {
       const L = last.m[id]; const r = { base: null, job: null };
       const fb = win.find((s) => s.m[id] && s.m[id].bk === L.bk);
@@ -2534,7 +2573,7 @@
     const p = party(); const R = rates();
     const field = new Set(fieldMembers().map((m) => m.id));
     const mc = mapContext();
-    let h = `<div class="n-dim" style="margin-bottom:5px">Exp split: <b>${p.expMode === 'nivelar' ? 'leader gets 65%' : 'even'}</b>${p.expMode === 'nivelar' ? ' (' + esc((p.members.find((m) => m.id === p.leaderId) || {}).name || '?') + ')' : ''} · hunting mode <b>${HUNT_LABEL[p.modoDeCacada || 'junto']}</b> · slots ${p.slots}/6</div>`;
+    let h = `<div class="n-dim" style="margin-bottom:5px">Exp split: <b>${p.expMode === 'nivelar' ? 'leader gets 65%' : 'even'}</b>${p.expMode === 'nivelar' ? ' (' + esc((p.members.find((m) => m.id === p.leaderId) || {}).name || '?') + ')' : ''} · hunting mode <b title="${esc(modeLine((mem.modes || {})[modeKey()] || { m: {} }) || 'not measured on this map yet')}">${HUNT_LABEL[p.modoDeCacada || 'junto']}</b> · slots ${p.slots}/6</div>`;
     for (const m of p.members) {
       const f = memberForecast(m, R);
       const pl = f.pl;
@@ -2782,7 +2821,7 @@
   }
   if (window.NVA && window.NVA.stop) window.NVA.stop(); // re-injection replaces the old instance
   window.NVA = {
-    state: S, phase, decideRoom, objectives, trackerLines, forecast, mapContext, talentPlan, mercWants, cash, refinePlan, bossPlan, setBossRooms: (x) => { bossRooms = x; }, partyDps, treasurePlan, bestiaryDue, bestiaryPick, modeHabit, dailyPick, cardPlan, cardValue, forgePlan, forgeStep, potionWant, spWant, modeTarget, modeRec, trackMode, mapValue, estimate, materialKeep, data, partyWants, planSlots, skillsDiff, wantedRotation, codex: () => codexSnap, lastRun, config: cfg, memory: mem, log: logLines, tick, propsWith, version: VERSION,
+    state: S, phase, decideRoom, objectives, trackerLines, forecast, mapContext, talentPlan, mercWants, cash, refinePlan, bossPlan, setBossRooms: (x) => { bossRooms = x; }, partyDps, treasurePlan, bestiaryDue, bestiaryPick, modeHabit, modeScores, modeLine, dailyPick, cardPlan, cardValue, forgePlan, forgeStep, potionWant, spWant, modeTarget, modeRec, trackMode, mapValue, estimate, materialKeep, data, partyWants, planSlots, skillsDiff, wantedRotation, codex: () => codexSnap, lastRun, config: cfg, memory: mem, log: logLines, tick, propsWith, version: VERSION,
     stop() { timers.forEach(clearInterval); const el = document.getElementById('nva-panel'); if (el) el.remove(); },
   };
   boot();
