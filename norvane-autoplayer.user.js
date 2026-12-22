@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.15.0
+// @version      1.15.1
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.15.0';
+  const VERSION = '1.15.1';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -703,6 +703,7 @@
   // The game sorts drops by rarity: sell, dismantle, fusion pile or keep. Its default sells every common piece.
   // The forge plan decides instead: pieces a damage weapon can still be fused with go to the pile, common ones
   // are dismantled while fragments are wanted and sold when zeny is low. A choice the player made stays.
+  const startedAt = Date.now();
   function setFates(h) {
     if (!cfg.features.forge || !forgeOpen() || !roomsLive || !data() || !h.onDestino) return;
     const F = forgePlan(), cur = (party().autoSell || {}).destinos || {}; mem.fate = mem.fate || {};
@@ -718,6 +719,8 @@
   async function taskSell() {
     if (!due('sell', 180000)) return;
     const s = firstProps('onSellAteOTeto'); if (!s) return;
+    // The map data loads a few seconds after a reload; selling before that would use the old drop rule.
+    if (cfg.features.forge && forgeOpen() && !roomsLive && Date.now() - startedAt < 60000) { lastRun.sell = 0; return; }
     setFates(s);
     // Fresh set pieces wait in the bag for their +4 before anyone wears them.
     if (cfg.features.refine && data() && (party().equipmentInventory || []).length < 100) { const x = nextRefine(); if (x && freshPieces().some((e) => e.instanceId === x.id)) { lastRun.sell = Date.now() - 120000; return; } }
@@ -1085,12 +1088,12 @@
     // 5. Fragments: 15 armor = 1 weapon, 1 weapon = 10 armor. A damage dealer's next weapon comes first.
     const first = out.craft.find((x) => x.weapon && isDealer(x.m)), lackW = first ? first.n - shards(true) : 0;
     const armor = out.craft.concat(out.codex).filter((x) => !x.weapon).sort((a, b) => b.val - a.val)[0] || null;
-    out.armor = lackW > 0 ? null : armor; // armor fragments are saved up while that weapon is short
+    out.armor = lackW > 0 && !(armor && armor.val > 0.02) ? null : armor; // saved up while that weapon is short, except for a bargain: finishing a Codex set (1% damage) for 20-60 fragments beats a weapon at 15 to 1
     // Kept back: weapons to craft, the next family within 3 levels, two rerolls.
     const soon = field.filter(isDealer).reduce((a, m) => { const e = wornIn(m, 'weapon'), x = e && setOf(e.itemId), fam = x ? x.fam + 1 : 0, it = x && D.items[pieceId(fam, x.line, 'weapon')]; return a + (it && !out.craft.some((q) => q.weapon && q.m.id === m.id) && (it.requiredLevel || 1) <= m.level + 3 && (it.requiredLevel || 1) > m.level ? CRAFT_WEAPON[fam] : 0); }, 0);
     out.spareW = shards(true) - wantW - soon - 8;
     out.codexW = out.codex.find((x) => x.weapon && x.last && shards(true) - wantW >= x.n) || out.codex.find((x) => x.weapon && out.spareW >= x.n) || null;
-    if (lackW > 0 && shards(false) >= 15 * lackW) out.convert = { n: lackW, toWeapon: true };
+    if (lackW > 0 && !out.armor && shards(false) >= 15 * lackW) out.convert = { n: lackW, toWeapon: true };
     else if (lackW <= 0 && armor && !out.codex.some((x) => x.weapon) && shards(false) < armor.n) { const n = Math.min(out.spareW, Math.ceil((armor.n - shards(false)) / 10)); if (n > 0) out.convert = { n, toWeapon: false }; }
     // 6. Dismantle what is left over while fragments are wanted. Epics only two families behind, legendaries never.
     out.demand = !!armor || lackW > 0 || out.codex.length > 0;
