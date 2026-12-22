@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.6.1
+// @version      1.6.2
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.6.1';
+  const VERSION = '1.6.2';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -187,6 +187,7 @@
     plan: DEFAULT_PLAN,
     planVersion: PLAN_VERSION,
     cashLine: 25,           // zeny is short below (highest level)^2 x this: Lv 20 = 10k, Lv 40 = 40k, Lv 60 = 90k
+    potionMaxShare: 0.4,    // fighters stop buying SP potions when potions cost over this share of income
     codexMaxHours: 2,       // a paid Codex tier may cost at most this many hours of income
     zenyReserve: 50000,     // talents, Codex tiers and the mercenary never spend below this
     mercMaxShare: 0.10,     // hire "just in case" only when she costs under this share of net zeny/h
@@ -782,7 +783,7 @@
       const ore = ORES.includes(e.itemId);
       const locked = ((party().autoSell || {}).excludedItemIds || []).includes(e.itemId);
       if (locked && !ore) continue; // locked by the player (or by the game): never sold
-      const n = e.quantity - (keep[e.itemId] || 0) - (ore ? oreNeed[e.itemId] + 40 : 0);
+      const n = e.quantity - (keep[e.itemId] || 0) - (ore ? Math.max(oreNeed[e.itemId], e.itemId === 'elunium' ? ARMOR_ORE : 0) + 40 : 0);
       if (n <= 0) continue;
       const h = bag(); if (!h) break;
       if (locked) { if (!h.onToggleItemAutoSell) continue; h.onToggleItemAutoSell(e.itemId, true); await sleep(80); }
@@ -792,7 +793,7 @@
       if (party().zeny > z0) kinds++;
     }
     const got = party().zeny - before;
-    if (kinds && got > 0) { spent -= got; log(`sell: ${kinds} kinds of surplus material for ${fmtN(got)} zeny`); }
+    if (kinds && got > 0) { spent -= got; soldOff += got; log(`sell: ${kinds} kinds of surplus material for ${fmtN(got)} zeny`); }
     // Pieces this script refined to +4 get locked by the game. Once replaced, unlock them so they can go.
     for (const e of (party().equipmentInventory || [])) {
       if (!(mem.refined || {})[e.instanceId] || !e.locked) continue;
@@ -838,10 +839,11 @@
   }
   // The Forge button only exists once unlocked: Lv 25, and on newer saves an NPC request.
   const forgeOpen = () => { const b = $('[data-guia=botao-forja]'); return b && !b.disabled ? b : null; };
+  const ARMOR_ORE = 250; // Elunium kept for the next tier: 6 characters x 9-10 pieces x 4 ores to +4
   const nextRefine = () => {
     if (!forgeOpen()) return null;
     const c = cash(); const floor = c.mode === 'low' ? 2 * c.line : c.line; // short on zeny: nothing until it recovers
-    return refinePlan(c.mode).find((x) => party().zeny - x.z >= floor && bagCount(x.ore) >= x.n) || null;
+    return refinePlan(c.mode).find((x) => party().zeny - x.z >= floor && bagCount(x.ore) - (x.l >= 4 && x.ore === 'elunium' ? ARMOR_ORE : 0) >= x.n) || null;
   };
   async function taskRefine() {
     if (anyModalOpen() || userBusy() || !data()) return;
@@ -880,22 +882,53 @@
     const pick = cheap(mode === 'low' ? 0.03 : 0.045), auto = cheap(0.1) || list.slice().sort((a, b) => heal(b) - heal(a))[0];
     return pick && pick.buyPrice / heal(pick) < 0.99 * auto.buyPrice / heal(auto) ? pick.id : null;
   }
+  // SP potions. Fighters with ~100 SP who spam Double Strafe or Arrow Shower drink a Blue Potion every few
+  // seconds; that can cost more than the party's whole loot. Thrifty = no SP potions and no sitting: they cast
+  // when SP allows and use the basic attack otherwise. Casters and healers are left alone (no SP, no use).
+  const SP_USERS = ['mage', 'wizard', 'sage', 'high_wizard', 'professor', 'acolyte', 'priest', 'high_priest', 'monk', 'champion'];
+  function spThrifty() {
+    const R = rates(); const t = mem.spThrift || { on: false };
+    if (R.span < 5 * 60000 || R.gain === null) return t.on;
+    if (!t.on && R.cost > 5000 && R.cost > cfg.potionMaxShare * R.gain) {
+      mem.spThrift = { on: true, cost: R.cost }; saveMem();
+      log(`potions: ${fmtN(R.cost)}/h on potions against ${fmtN(R.gain)}/h of income: fighters stop buying SP potions`);
+    } else if (t.on && t.cost < 0.5 * cfg.potionMaxShare * R.gain) {
+      mem.spThrift = { on: false }; saveMem(); log('potions: income covers SP potions again');
+    }
+    return mem.spThrift ? mem.spThrift.on : false;
+  }
+  const spNow = (m) => ({ thr: (m.autoPotion || {}).spThresholdPercent, strat: (m.rest || {}).spStrategy || 'auto' });
+  const spThin = (x) => x.thr === 0 && x.strat === 'pocao';
+  // null = leave it. The settings from before are kept and put back later.
+  function spWant(m) {
+    if (!m.autoPotion || SP_USERS.includes(m.jobId)) return null;
+    const now = spNow(m), saved = (mem.spSaved || {})[m.id];
+    if (spThrifty()) return spThin(now) || saved ? null : { thr: 0, strat: 'pocao' }; // changed back by the player: respected
+    return saved && spThin(now) ? saved : null;
+  }
   async function taskPotions() {
-    if (anyModalOpen() || userBusy() || !due('potions', 5 * 60000)) return;
+    if (anyModalOpen() || userBusy() || !due('potions', 60000)) return;
     for (const m of fieldMembers()) {
-      const want = potionWant(m);
-      if (want === undefined || want === ((m.autoPotion || {}).hpPotionId || null)) continue;
-      const prev = party().activeId;
+      let want = potionWant(m); const sp = spWant(m);
+      if (want === ((m.autoPotion || {}).hpPotionId || null)) want = undefined;
+      if (want === undefined && !sp) continue;
+      const prev = party().activeId; const spNow0 = spNow(m);
       const gb = $('[data-guia=botao-grupo]'); click(gb && (gb.querySelector('button') || gb));
       const pw = await waitFor(() => firstProps('onOpenRotacao'), 1500);
       if (pw) pw.onOpenRotacao(m.id);
       const w = pw && await waitFor(() => firstProps('onAutoPotionChange', (p) => p.character && p.character.id === m.id), 1500);
       if (!w) { log('potions: combat window did not open'); await closeModals(); return; }
       if (w.aba && w.aba !== 'cacada' && w.onAbaChange) { w.onAbaChange('cacada'); await sleep(250); }
-      firstProps('onAutoPotionChange', (p) => p.character && p.character.id === m.id).onAutoPotionChange({ hpPotionId: want }); await sleep(200);
+      firstProps('onAutoPotionChange', (p) => p.character && p.character.id === m.id).onAutoPotionChange({ ...(want !== undefined ? { hpPotionId: want } : {}), ...(sp ? { spThresholdPercent: sp.thr } : {}) }); await sleep(200);
+      if (sp) {
+        const h = firstProps('onSpStrategyChange', (p) => p.character && p.character.id === m.id); if (h) { h.onSpStrategyChange(sp.strat); await sleep(200); }
+        const got = spNow(party().members.find((x) => x.id === m.id) || m); const ok = got.thr === sp.thr && got.strat === sp.strat;
+        mem.spSaved = mem.spSaved || {}; if (ok) { if (spThin(sp)) mem.spSaved[m.id] = spNow0; else delete mem.spSaved[m.id]; saveMem(); }
+        log(`potions: ${m.name} ${spThin(sp) ? 'no longer buys SP potions' : 'buys SP potions again'}${ok ? '' : ' (refused)'}`);
+      }
       const now = ((party().members.find((x) => x.id === m.id) || {}).autoPotion || {}).hpPotionId || null;
-      if (now === want) { mem.potionSet = mem.potionSet || {}; if (want) mem.potionSet[m.id] = want; else delete mem.potionSet[m.id]; saveMem(); }
-      log(`potions: ${m.name} -> ${want ? data().items[want].name : 'automatic'}${now === want ? '' : ' (refused)'}`);
+      if (want !== undefined && now === want) { mem.potionSet = mem.potionSet || {}; if (want) mem.potionSet[m.id] = want; else delete mem.potionSet[m.id]; saveMem(); }
+      if (want !== undefined) log(`potions: ${m.name} -> ${want ? data().items[want].name : 'automatic'}${now === want ? '' : ' (refused)'}`);
       await closeModals();
       if (prev) await selectMember(prev);
       return; // one character per run
@@ -1010,15 +1043,19 @@
     const gap = Math.max(...lv) - Math.min(...lv);
     const low = field.slice().sort((a, b) => a.level - b.level)[0];
     const leaderMode = (p.expMode || 'igual') === 'nivelar';
-    const wantLeader = cfg.features.leader && field.length > 1 && (gap >= cfg.catchUpGap ? !(leaderMode && p.leaderId === low.id) : (leaderMode && gap < 5));
+    // Catch-up starts at catchUpGap. While it runs, the lead passes to the new lowest once the leader is 3+ levels above them; it ends at gap < 5.
+    const leader = leaderMode ? field.find((m) => m.id === p.leaderId) : null;
+    const leadTo = gap >= cfg.catchUpGap || (leaderMode && gap >= 5 && (!leader || leader.level - low.level >= 3)) ? low : null;
+    const wantLeader = cfg.features.leader && field.length > 1 && (leadTo ? !(leaderMode && p.leaderId === low.id) : (leaderMode && gap < 5));
     const wantMode = cfg.features.huntMode && field.length >= 3 && (p.modoDeCacada || 'junto') !== cfg.huntMode;
-    return { p, field, slots, missing, freeField, want, toAdd, toBench, wantCreate, wantPuller, rosterFull, gap, low, leaderMode, wantLeader, wantMode };
+    return { p, field, slots, missing, freeField, want, toAdd, toBench, wantCreate, wantPuller, rosterFull, gap, low, leaderMode, leadTo, wantLeader, wantMode };
   }
 
   // ---- mercenary healer ----
   // Price/hour = max(5000, 500 x highest level). Heals ~6.3 x level HP every 4 s, buffs Blessing/Inc AGI
   // when nobody in the field has them. Takes no slot. Time runs only while hunting; up to 24 h banked.
   const hasHealer = (field) => field.some((m) => ((m.skillLevels || {}).al_heal || 0) > 0);
+  let soldOff = 0; // zeny from selling an old pile: not income
   let spent = 0; // zeny this script spent (keeps the income rate honest)
   function mercWants() {
     const p = party(); const field = fieldMembers();
@@ -1063,7 +1100,7 @@
     if (w.wantPuller && pw().onEscolherPuxador) { pw().onEscolherPuxador(w.wantPuller.id); await sleep(150); log(`party: ${w.wantPuller.name} set as puller`); }
     if (w.wantMode) { pw().onSetModoDeCacada(cfg.huntMode); log('party: hunting mode -> ' + cfg.huntMode); await sleep(200); }
     if (w.wantLeader) {
-      if (w.gap >= cfg.catchUpGap) { pw().onSetLeader(w.low.id); log(`party: ${w.low.name} leads (65% exp) to catch up, gap ${w.gap}`); }
+      if (w.leadTo) { pw().onSetLeader(w.low.id); log(`party: ${w.low.name} leads (65% exp) to catch up, gap ${w.gap}`); }
       else { pw().onSetLeader(w.p.leaderId); log('party: exp back to even split'); }
       await sleep(200);
     }
@@ -1582,7 +1619,7 @@
     for (const m of p.members) {
       ms[m.id] = { bk: m.renascido ? 'T' : 'N', b: expSoFar(baseTable(m), m.level, m.exp), jk: key(m), j: expSoFar(jobTable(m), m.jobLevel, m.jobExp) };
     }
-    samples.push({ t: now, zeny: p.zeny + spent, kills: totalKills(p), m: ms });
+    samples.push({ t: now, zeny: p.zeny + spent, gain: ((p.contadores || {}).zenyGanho || 0) - soldOff, kills: totalKills(p), m: ms });
     while (samples.length > 2 && now - samples[0].t > 90 * 60000) samples.shift();
     for (const l of trackerLines()) {
       if (l.alvo == null) continue;
@@ -1597,11 +1634,11 @@
     const now = Date.now();
     const win = samples.filter((s) => now - s.t <= windowMs);
     const last = samples[samples.length - 1];
-    const out = { span: 0, zeny: null, kills: null, m: {} };
+    const out = { span: 0, zeny: null, kills: null, gain: null, cost: null, m: {} };
     if (!last || !win.length) return out;
     const first = win[0]; out.span = last.t - first.t;
     const hrs = (a) => (last.t - a.t) / 3600e3;
-    if (out.span >= 60000) { out.zeny = (last.zeny - first.zeny) / hrs(first); out.kills = (last.kills - first.kills) / hrs(first); }
+    if (out.span >= 60000) { out.zeny = (last.zeny - first.zeny) / hrs(first); out.kills = (last.kills - first.kills) / hrs(first); out.gain = (last.gain - first.gain) / hrs(first); out.cost = Math.max(0, out.gain - out.zeny); }
     for (const id of Object.keys(last.m)) {
       const L = last.m[id]; const r = { base: null, job: null };
       const fb = win.find((s) => s.m[id] && s.m[id].bk === L.bk);
@@ -1713,7 +1750,7 @@
   }
 
   // What the script will do next, soonest first. eta null = informational.
-  const INTERVAL = { equip: 90e3, sell: 180e3, storage: 300e3, mail: 900e3, questWindow: 120e3, party: 60e3, codex: 600e3, talents: 120e3, skills: 60e3, materials: 300e3, refine: 180e3, potions: 300e3 };
+  const INTERVAL = { equip: 90e3, sell: 180e3, storage: 300e3, mail: 900e3, questWindow: 120e3, party: 60e3, codex: 600e3, talents: 120e3, skills: 60e3, materials: 300e3, refine: 180e3, potions: 60e3 };
   const nextRun = (name) => Math.max(0, (lastRun[name] || 0) + INTERVAL[name] - Date.now());
   function upNext() {
     const out = []; const F = cfg.features; const now = Date.now();
@@ -1755,7 +1792,7 @@
     if (F.talents && !(mem.talentsLocked > now)) { const tp = talentPlan(); if (tp.next) out.push({ eta: nextRun('talents'), text: `Talent: ${TAL_LABEL[tp.next.n.ty]} (page ${tp.next.n.pg + 1}) for ${fmtN(tp.next.z)} z` }); }
     if (F.codex) out.push({ eta: nextRun('codex'), text: 'Codex turn-ins' + (codexSnap && codexSnap.next ? `, then open ${esc(roomName(codexSnap.next.room))} tier ${codexSnap.next.u}` : ''), routine: !(codexSnap && codexSnap.next) });
     if (w.wantMode) out.push({ eta: nextRun('party'), text: `Set hunting mode to ${HUNT_LABEL[cfg.huntMode]}` });
-    if (w.wantLeader) out.push({ eta: nextRun('party'), text: w.gap >= cfg.catchUpGap ? `${esc(w.low.name)} leads for 65% exp (level gap ${w.gap})` : 'Back to even exp split' });
+    if (w.wantLeader) out.push({ eta: nextRun('party'), text: w.leadTo ? `${esc(w.low.name)} leads for 65% exp (level gap ${w.gap})` : 'Back to even exp split' });
     if (F.equip) out.push({ eta: nextRun('equip'), text: 'Equip best', routine: true });
     if (F.materials) out.push({ eta: nextRun('materials'), text: 'Sell materials', routine: true });
     if (F.refine) { const x = nextRefine(); if (x) out.push({ eta: nextRun('refine'), text: `Refine ${esc(x.m.name)}'s ${esc(x.name)} to +${x.l + 1} for ${fmtN(x.z)} z` }); }
@@ -1827,7 +1864,7 @@
     sell: 'Sell surplus gear up to your auto-sell rarity every 3 min',
     materials: 'Turn on "sell materials on drop" and sell the pile in the bag; open Codex tiers, quests and refining keep what they need, locked items are never sold',
     refine: 'Refine worn set gear: everything to +4 (never fails), current-tier weapons to the safe limit, armor too when rich',
-    potions: 'While someone heals and nobody has died lately, use a cheaper HP potion; back to automatic after a wipe or when rich',
+    potions: 'While someone heals and nobody has died lately, use a cheaper HP potion; back to automatic after a wipe or when rich. Fighters stop buying SP potions when potions eat over 40% of income',
     cash: 'Zeny short: hunt the best-paying map instead of exp or gear, until zeny is twice the line',
     collect: 'Collect storage (boss drops) and patch gifts',
     map: 'Choose and switch hunting maps',
@@ -1964,8 +2001,9 @@
     const mc = mercWants();
     const c = cash(); const inv = (p.autoSell || {}).enabledOnline;
     let h = '<h4>Cash</h4>';
-    h += rowT('mode', `<b class="${c.mode === 'low' ? 'n-warn' : ''}">${c.mode}</b> · ${fmtN(c.z)} z · ${c.net === null ? 'income: measuring (5 min)' : `net ${fmtN(c.net)}/h, potions already paid`}`);
+    h += rowT('mode', `<b class="${c.mode === 'low' ? 'n-warn' : ''}">${c.mode}</b> · ${fmtN(c.z)} z · ${c.net === null ? 'income: measuring (5 min)' : `net ${fmtN(c.net)}/h = income ${fmtN(R.gain)} − potions and other costs ${fmtN(R.cost)}`}`);
     h += rowT('rule', c.mode === 'low' ? `loot maps and cheap potions until ${fmtN(2 * c.line)} z` : `short below ${fmtN(c.line)} z · rich from ${fmtN(Math.max(4 * c.line, 3 * cfg.zenyReserve))} z`);
+    h += rowT('SP potions', (mem.spThrift || {}).on ? 'fighters do not buy them (too dear for the income)' : 'as set in the game');
     h += rowT('materials', inv ? 'sold as they drop; open Codex tiers and quests keep theirs' : 'kept in the bag (sell on drop is off)');
     const rp = refinePlan(c.mode), rn = rp[0];
     h += rowT('refine', !forgeOpen() ? '<span class="n-dim">Forge locked in game (Lv 25 and an NPC request)</span>' : rn ? `next: ${esc(rn.m.name)} ${esc(rn.name)} +${rn.l + 1} · ${fmtN(rn.z)} z, ${bagCount(rn.ore)}/${rn.n} ${rn.ore} · ${rp.length} left` : 'nothing left to refine');
@@ -2013,6 +2051,7 @@
         ${num('minStayMin', 'Minutes before a non-urgent map switch', 0, 120)}
         ${num('fullSetPieces', 'Set slots that count as "geared" (of 10)', 1, 10)}
         ${num('cashLine', 'Zeny is short below: highest level² × this', 0, 1000)}
+        ${num('potionMaxShare', 'Potions: at most this share of income (0-1)', 0, 5)}
         ${num('codexMaxHours', 'Paid Codex tier: at most this many hours of income', 0, 100)}
         ${num('gearKills', 'Stop hunting a set after this many kills (0 = never)', 0, 1000000)}
         ${num('catchUpGap', 'Level gap that starts 65% catch-up', 3, 99)}
@@ -2134,7 +2173,7 @@
   }
   if (window.NVA && window.NVA.stop) window.NVA.stop(); // re-injection replaces the old instance
   window.NVA = {
-    state: S, phase, decideRoom, objectives, trackerLines, forecast, mapContext, talentPlan, mercWants, cash, refinePlan, potionWant, mapValue, estimate, materialKeep, data, partyWants, planSlots, skillsDiff, wantedRotation, codex: () => codexSnap, lastRun, config: cfg, memory: mem, log: logLines, tick, propsWith, version: VERSION,
+    state: S, phase, decideRoom, objectives, trackerLines, forecast, mapContext, talentPlan, mercWants, cash, refinePlan, potionWant, spWant, mapValue, estimate, materialKeep, data, partyWants, planSlots, skillsDiff, wantedRotation, codex: () => codexSnap, lastRun, config: cfg, memory: mem, log: logLines, tick, propsWith, version: VERSION,
     stop() { timers.forEach(clearInterval); const el = document.getElementById('nva-panel'); if (el) el.remove(); },
   };
   boot();

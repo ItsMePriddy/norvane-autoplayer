@@ -41,7 +41,7 @@ Console helpers (F12): `NVA.talentPlan()`, `NVA.mercWants()`, `NVA.partyWants()`
 | cash | Hunts the best-paying map while zeny is short (see Cash). |
 | collect | Storage "collect all" (boss drops), patch gifts. |
 | create | Fills a free party slot with a new character (the plan decides its class at Job 10). |
-| leader | When the level gap in the field is ≥ 15, makes the lowest character leader (gets 65% of exp); back to even split when the gap is < 5. |
+| leader | When the level gap in the field is ≥ 15, makes the lowest character leader (gets 65% of exp); back to even split when the gap is < 5. In between, the lead passes to the new lowest once the leader is 3+ levels above them. |
 | huntMode | Sets the hunting mode from Settings (default **Together**) once 3+ characters hunt. |
 | map | Picks the map (below). Never interrupts Tower or boss fights. |
 
@@ -214,6 +214,9 @@ Line = (highest level)² × 25 (setting): 10k at Lv 20, 40k at Lv 40, 90k at Lv 
 * **Map income:** Σ drop rate × sell price of materials, including the map's treasure drops, times the monster's drop rolls. Maps you hunted 10+ min in the last 24 h use the measured net zeny/h (potions included); others are scaled from it by monster HP. Toy Factory (39) pays 312 z per kill against 48 at Marin Glacier (37).
 * **Refining:** 150 × 1.5^level zeny plus 1 ore per try up to +4, which never fails: about 1,220 z per piece for +24 power. Then 60/40/40% and 2 ore. Up to the safe limit (Jellopy–Hollow +7, Ember/Shadow +6, Ruin/Storm +5, Zenith +4) a failure costs only zeny and ore; the script stops there.
 * **Potions, HP per zeny:** Red 1.22 · Orange 0.54 · Yellow 0.27 · White 0.15 · Concentrated red 0.11. "Automatic" wants a potion that covers 20% of the missing HP, so big characters drink the dearest.
+
+* **SP potions (v1.6.2, measured on a real Lv 37-49 party at Marin Glacier, about 3 min each way):** 293k/h on Blue Potions against 172k/h of loot; no HP potions at all. Two archers without them: kills −34%, loot 111k/h, potions 63k/h. So −121k/h became +48k/h. When potions cost over 40% of income (setting), fighters stop buying SP potions and never sit; casters and healers keep theirs. They return once income is 5 × the old potion cost.
+* **Elunium:** 250 stay in the bag for the next gear tier; only what is above that goes into armor past +4.
 
 ## Things the script leaves to you
 
