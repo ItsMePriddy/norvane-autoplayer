@@ -8,13 +8,13 @@ Status: [x] done and seen working live Â· [~] partly done or not verified live Â
 | | Mechanic | State and next step |
 |---|---|---|
 | [x] | Map choice | trial > catch-up > loot when short > gear > exp |
-| [~] | Hunting mode (Together / Spread / Puller) | fixed setting today; next: measured switching per map |
-| [~] | Potions | HP: cheaper with a healer. SP: fighters stop buying when over 40% of income; automatic trigger not yet seen live |
+| [~] | Hunting mode (Together / Spread / Puller) | v1.7.0: measured per map (clock-simulated); first live result pending |
+| [~] | Potions | HP: cheaper with a healer. SP: fighters stop buying when over 40% of income; automatic trigger seen live (213k/h potions vs 32k/h income) |
 | [x] | Selling, padlocks | live: 184k from the old pile, 91 drops padlocked |
 | [x] | Refining | live: all worn pieces +4, weapons +7; keeps 250 Elunium |
 | [~] | Codex (maps, gear) | paid tiers only when rich and under 2 h of measured income |
 | [x] | Talents | value per zeny |
-| [ ] | Forge: craft, fuse, affixes, dismantle | |
+| [~] | Forge: craft, fuse, affixes, dismantle | v1.7.0: planner tested on a copy of real gear; live run pending. Later: MVP coins (6) max out one affix; craft copies of a weapon as fusion food |
 | [ ] | Cards: socket, album, recycle | |
 | [ ] | Mini-bosses, MVPs, boss queue | |
 | [ ] | Champions, Treasure Maps, map Domain | |

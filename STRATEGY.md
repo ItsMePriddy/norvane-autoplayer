@@ -218,6 +218,10 @@ Line = (highest level)² × 25 (setting): 10k at Lv 20, 40k at Lv 40, 90k at Lv 
 * **SP potions (v1.6.2, measured on a real Lv 37-49 party at Marin Glacier, about 3 min each way):** 293k/h on Blue Potions against 172k/h of loot; no HP potions at all. Two archers without them: kills −34%, loot 111k/h, potions 63k/h. So −121k/h became +48k/h. When potions cost over 40% of income (setting), fighters stop buying SP potions and never sit; casters and healers keep theirs. They return once income is 5 × the old potion cost.
 * **Elunium:** 250 stay in the bag for the next gear tier; only what is above that goes into armor past +4.
 
+* **Hunting mode (v1.7.0):** Auto tries Together, Puller and Spread on each map, 4 min at a time, two rounds each (about 29 min in all), then keeps the most kills/h. Under 5% apart = stay. Each death per hour costs 2%. A wipe drops the mode on that map; Together is the fallback. A new party, 15% more power or 2 days start it again.
+* **Forge (v1.7.0):** craft always works. Order: a clearly better weapon (from 3-50 weapon fragments), missing set pieces (10-240 armor fragments), fusing spare pieces into damage weapons, then affix rerolls until a damage weapon carries 10%+ attack (3 offers, 35% each to be attack %, 5-20). Dismantling only when armor fragments run short, and only what the gear Codex already has. Never epics, cards, or anything you locked.
+* **Codex tiers:** an open tier takes every matching drop until it is full, so its price counts those drops too.
+
 ## Things the script leaves to you
 
 * **MVPs, mini-bosses, the Queue, the Tower.** The rebirth trial needs an MVP level 80+ kill; the Tower needs 3 chars at 50+. Run these yourself (the script won't interrupt them).
