@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.10.0
+// @version      1.10.1
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.10.0';
+  const VERSION = '1.10.1';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -474,7 +474,12 @@
     if (!(await waitFor(() => anyModalOpen(), 1500))) return;
     await sleep(300);
     let n = 0;
-    for (const b of $$('.missao-botao')) { if (visible(b)) { click(b); n++; await sleep(200); } }
+    // The window remembers its tab, and the paid "swap" of a daily is a .missao-botao too: only primary buttons claim.
+    const tab = async (re) => { const bd = $$('.modal-backdrop').pop(), t = bd && $$('button', bd).find((b) => re.test(b.textContent.trim())); if (t && !/\bativo\b/.test(t.className)) { click(t); await sleep(300); } return !!t; };
+    const claim = async () => { for (const b of $$('.primary-button.missao-botao, .passe-tudo')) if (visible(b) && !b.disabled) { click(b); n++; await sleep(200); } };
+    if (await tab(/^(dailies|di[áa]rias)/i)) await claim();
+    if (await tab(/^(pass|passe)\b/i)) await claim();
+    await tab(/^(quests|miss[õo]es)/i); await claim();
     // NPC requests (unlock forge/tower/slots...): talk to start them when offered
     for (const b of $$('button')) { const t = b.textContent.trim().toLowerCase(); if (visible(b) && (t === 'falar' || t === 'talk')) { click(b); n++; await sleep(300); await taskPopups(); } }
     if (n) log('quests: ' + n + ' started/claimed');
@@ -724,7 +729,7 @@
     const was = mem.cashMode || 'ok'; let mode;
     if (z < line || (net !== null && net < 0 && z + 3 * net < line)) mode = 'low';
     else if (was === 'low' && z < 2 * line) mode = 'low';
-    else if (z >= 4 * line && z >= 3 * cfg.zenyReserve && !(net !== null && net < 0)) mode = 'rich';
+    else if (z >= 4 * line && z >= 3 * cfg.zenyReserve && (net === null ? was === 'rich' : net >= 0)) mode = 'rich'; // income unknown: do not start spending
     else mode = 'ok';
     if (mode !== was) { mem.cashMode = mode; saveMem(); log(`cash: ${was} -> ${mode} (${fmtN(z)} z, line ${fmtN(line)}${net !== null ? `, ${fmtN(net)}/h` : ''})`); }
     return { mode, z, line, net };
@@ -1939,14 +1944,16 @@
     }
     if (p.filaDeChefes || (p.filaRepetindo || []).length) return; // a queue is running, or the player repeats one
     const dps = partyDps(); if (dps) mem.dps = dps;
-    if (bossRooms) { const b = bossPlan(); if (!b.collect.length && !b.fight) return; }
+    // Dailies pay more than a first boss win and end at the daily reset: new fights wait for them.
+    const busy = () => cfg.features.quests && cfg.features.map && !!dailyPick(mapContext().eligible);
+    if (bossRooms) { const b = bossPlan(); if (!b.collect.length && (!b.fight || busy())) return; }
     if (!due('bosses', 60000)) return;
     const h = await openBossQueue(); if (!h) { await closeModals(); return; }
     bossRooms = {};
     for (const [id, q] of Object.entries(h.mvpRooms)) { const m = h.monstros[q.mvpMonsterId]; if (m && !q.soDaTorre) bossRooms[id] = { name: m.name || id, level: m.level || 1, hp: m.hp, atk: m.atk, mvp: !!m.isMvp }; }
     const b = bossPlan();
     if (b.collect.length) { h.onCacar(b.collect, false); log(`boss: collecting ${b.collect.map((id) => bossRooms[id].name).join(', ')} while hunting`); }
-    else if (b.fight) { mem.bossFight = { id: b.fight.id, t: Date.now() }; saveMem(); h.onCacar([b.fight.id], false); log(`boss: fighting ${bossRooms[b.fight.id].name} (about ${b.fight.secs} s)`); }
+    else if (b.fight && !busy()) { mem.bossFight = { id: b.fight.id, t: Date.now() }; saveMem(); h.onCacar([b.fight.id], false); log(`boss: fighting ${bossRooms[b.fight.id].name} (about ${b.fight.secs} s)`); }
     await sleep(300);
     if (anyModalOpen() && !inBossRoom()) await closeModals();
   }

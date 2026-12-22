@@ -16,12 +16,12 @@ Status: [x] done and seen working live Â· [~] partly done or not verified live Â
 | [x] | Talents | value per zeny |
 | [~] | Forge: craft, fuse, affixes, dismantle | v1.7.0: planner tested on a copy of real gear; 2 weapons + 5 armor pieces crafted live; the armor stayed unworn at +0, so v1.8.1 refines fresh pieces to +4 first. Later: MVP coins (6) max out one affix; craft copies of a weapon as fusion food |
 | [~] | Cards: socket, album, recycle | v1.9.0: useful cards into current gear, one of each other card to the album, spares recycled (10k z up to Lv 40, 20k to Lv 80, 30k bosses). A socketed card only returns when its piece is sold or dismantled |
-| [~] | Mini-bosses, MVPs, boss queue | v1.8.0: fight once, then collect; live: Eclipse in 145 s, Munak in 105 s, full cycle seen; first collection due after 60 min. Dead Branch (random boss for zeny) not used: 960k z |
+| [~] | Mini-bosses, MVPs, boss queue | v1.8.0: fight once, then collect; live: Eclipse in 145 s, Munak in 105 s, Bomb Poring 107 s, Hugh Goldling 158 s, full cycle seen; first collection due after 60 min. Dead Branch (random boss for zeny) not used: 960k z |
 | [~] | Treasure Maps | v1.10.0: run for armor fragments, a daily, or when 45 of 50 are held; first live run pending |
 | [ ] | Champions (chase at once?), map Domain | |
 | [ ] | Kitchen and food | |
 | [ ] | Boss shop (MVP coins), boxes | |
-| [~] | Dailies, weeklies, presence, season pass | v1.9.1: map follows open dailies (kill in map / race / element, collect). Weekly "12 dailies" pays 2.98M z + 8 gift boxes, so finish 3 a day. A swap costs about 500 z x highest level, not used. Presence and season: unchecked |
+| [~] | Dailies, weeklies, presence, season pass | v1.9.1: map follows open dailies (kill in map / race / element, collect). Weekly "12 dailies" pays 2.98M z + 8 gift boxes, so finish 3 a day. A swap costs 500 z x highest level: never clicked (its button looks like a claim button!). Attendance pays itself; season pass claimed since v1.10.1. MVP rooms and Kitchen: NPC requests appear at Lv 50 |
 | [ ] | Tower, relics | from Lv 70 |
 | [ ] | Homunculus, guild, arena | |
 | [ ] | Offline map | |
