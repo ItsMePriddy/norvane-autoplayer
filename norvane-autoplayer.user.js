@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.10.5
+// @version      1.11.0
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.10.5';
+  const VERSION = '1.11.0';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -1129,8 +1129,12 @@
   // seconds; that can cost more than the party's whole loot. Thrifty = no SP potions and no sitting: they cast
   // when SP allows and use the basic attack otherwise. Casters and healers are left alone (no SP, no use).
   const SP_USERS = ['mage', 'wizard', 'sage', 'high_wizard', 'professor', 'acolyte', 'priest', 'high_priest', 'monk', 'champion'];
+  // SP potions nearly double the kills (game engine, Lv 37-49 party: 2,700/h without, 4,800/h with; 6,400/h in Spread),
+  // so the bank pays for them: saving starts only under 4x the cash line, and ends at 8x.
   function spThrifty() {
-    const R = rates(); const t = mem.spThrift || { on: false };
+    const R = rates(); const t = mem.spThrift || { on: false }; const c = cash();
+    if (t.on && c.z >= 8 * c.line) { mem.spThrift = { on: false }; saveMem(); log(`potions: ${fmtN(c.z)} z in the bank, fighters buy SP potions again`); return false; }
+    if (!t.on && c.z >= 4 * c.line) return false;
     if (R.span < 5 * 60000 || R.gain === null) return t.on;
     if (!t.on && R.cost > 5000 && R.cost > cfg.potionMaxShare * R.gain) {
       mem.spThrift = { on: true, cost: R.cost }; saveMem();
@@ -1147,7 +1151,7 @@
     if (!m.autoPotion || SP_USERS.includes(m.jobId)) return null;
     const now = spNow(m), saved = (mem.spSaved || {})[m.id];
     if (spThrifty()) return spThin(now) || saved ? null : { thr: 0, strat: 'pocao' }; // changed back by the player: respected
-    return saved && spThin(now) ? saved : null;
+    return saved && spThin(now) ? { thr: Math.max(30, saved.thr || 0), strat: 'pocao' } : null; // drink, never sit down
   }
   async function taskPotions() {
     if (anyModalOpen() || userBusy() || !due('potions', 60000)) return;
@@ -1252,7 +1256,7 @@
   // Which of the three is fastest depends on the map, the party and its gear, so each is tried twice for
   // 4 min (the first 45 s after a switch do not count) and the best kills/h stays. A wipe drops a mode.
   // Party, SP-potion rule, 15% more power or 2 days start a new test.
-  const MODES = ['junto', 'puxar', 'espalhado'];
+  const MODES = ['espalhado', 'junto', 'puxar']; // in test order: Spread won by 25-35% in the game's engine
   const MODE_MS = 4 * 60000, MODE_ROUNDS = 2;
   const modeKey = () => [S().progress.roomId, fieldMembers().map((m) => m.jobId).sort().join('+'), (mem.spThrift || {}).on ? 'thrift' : 'full'].join('|');
   function modeRec() {
@@ -1272,7 +1276,9 @@
     const x = modeRec(); const n = (m) => (x.m[m] || {}).n || 0;
     const open = MODES.filter((m) => !(x.m[m] || {}).bad);
     if (!open.length) return 'junto';
-    const todo = open.filter((m) => n(m) < MODE_ROUNDS).sort((a, b) => n(a) - n(b) || (b === cur) - (a === cur));
+    // A mode under 75% of the best after one round is out: no second round.
+    const top = Math.max(...open.map((m) => modeScore(x.m[m]))), beaten = (m) => n(m) > 0 && modeScore(x.m[m]) < 0.75 * top;
+    const todo = open.filter((m) => n(m) < MODE_ROUNDS && !beaten(m)).sort((a, b) => n(a) - n(b) || MODES.indexOf(a) - MODES.indexOf(b));
     if (todo.length) return todo[0];
     const best = open.slice().sort((a, b) => modeScore(x.m[b]) - modeScore(x.m[a]))[0];
     return open.includes(cur) && modeScore(x.m[cur]) >= 0.95 * modeScore(x.m[best]) ? cur : best; // under 5% is noise
@@ -1292,7 +1298,8 @@
     if (a.n < MODE_ROUNDS) {
       a.n++; a.k += kills - modeSeg.k; a.ms += now - modeSeg.t0; a.d += modeSeg.d; saveMem();
       const open = MODES.filter((m) => !(x.m[m] || {}).bad);
-      if (open.every((m) => (x.m[m] || {}).n >= MODE_ROUNDS)) log(`mode test on ${roomName(S().progress.roomId)}: ${open.map((m) => `${HUNT_LABEL[m]} ${fmtN(modeScore(x.m[m]))}/h`).join(', ')} -> ${HUNT_LABEL[modeTarget()]}`);
+      const top = Math.max(...open.map((m) => modeScore(x.m[m])));
+      if (open.every((m) => { const q = x.m[m] || {}; return q.n >= MODE_ROUNDS || (q.n > 0 && modeScore(q) < 0.75 * top); })) log(`mode test on ${roomName(S().progress.roomId)}: ${open.map((m) => `${HUNT_LABEL[m]} ${fmtN(modeScore(x.m[m]))}/h`).join(', ')} -> ${HUNT_LABEL[modeTarget()]}`);
     }
     Object.assign(modeSeg, { k: kills, t0: now, d: 0 });
   }
