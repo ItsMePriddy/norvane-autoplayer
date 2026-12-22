@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.10.4
+// @version      1.10.5
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.10.4';
+  const VERSION = '1.10.5';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -1807,7 +1807,7 @@
     const d = party().diarias, D = data(); if (!d || !D || !roomsLive) return null;
     const perH = Math.max(2000, Math.min(6000, rates().kills || 2500));
     const week = (d.semanais || []).find((o) => o.tipo === 'diarias' && !o.entregue), share = week ? ((week.premio || {}).zeny || 0) / (week.alvo || 12) : 0;
-    let best = null;
+    let best = null; const here = S().progress.roomId, rank = (r) => r.lv + (r.id === here ? 1000 : 0); // near-tie: stay here, walking costs more
     for (const o of d.lista || []) {
       if (o.entregue || !DAILY_MAP.includes(o.tipo)) continue;
       const rem = (o.alvo || 0) - dailyHave(o); if (rem <= 0) continue; // done: the quest task hands it in
@@ -1819,7 +1819,7 @@
         if (!f) continue;
         const hours = rem / (perH * f), pay = ((o.premio || {}).zeny || 0) + share;
         if (hours > 3 || pay / hours < 60000) continue;
-        if (!best || hours < best.hours - 0.02 || (Math.abs(hours - best.hours) <= 0.02 && r.lv > best.r.lv)) best = { o, r, hours, rem, pay };
+        if (!best || hours < best.hours - 0.02 || (Math.abs(hours - best.hours) <= 0.02 && rank(r) > rank(best.r))) best = { o, r, hours, rem, pay };
       }
     }
     if (!best) return null;

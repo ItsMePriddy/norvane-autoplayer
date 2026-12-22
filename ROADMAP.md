@@ -18,14 +18,14 @@ Status: [x] done and seen working live Â· [~] partly done or not verified live Â
 | [x] | Cards: socket, album, recycle | live: 4 socketed, 7 to the album, 9 recycled for 90k z. v1.9.0: useful cards into current gear, one of each other card to the album, spares recycled (10k z up to Lv 40, 20k to Lv 80, 30k bosses). A socketed card only returns when its piece is sold or dismantled |
 | [~] | Mini-bosses, MVPs, boss queue | v1.8.0: fight once, then collect; live: Eclipse in 145 s, Munak in 105 s, Bomb Poring 107 s, Hugh Goldling 158 s, Mastering 253 s, full cycle seen; first collection due after 60 min. Dead Branch (random boss for zeny) not used: 960k z |
 | [~] | Treasure Maps | v1.10.0: run for armor fragments, a daily, or when 45 of 50 are held; first live run pending |
-| [ ] | Champions (chase at once?) | |
+| [x] | Champions | left on "hunt when met": a champion pays only 1.0-1.4x a normal monster per HP, and the party goes after them anyway once 3-10 are around. Chasing at once only adds walking |
 | [-] | Map Domain | needs the map's hunt MVP killed first. Each level multiplies monster HP, attack and loot alike; exp per kill stays, and it eats talent essence. Not worth it while levelling |
 | [ ] | Kitchen and food | |
 | [ ] | Boss shop (MVP coins), boxes | opens with the MVP request at Lv 50. 5 coins = a set box where you choose the piece (random rarity): best use is a weapon. No unopened boxes in the bag |
 | [~] | Dailies, weeklies, presence, season pass | v1.9.1: map follows open dailies (kill in map / race / element, collect); v1.10.3: fastest map; v1.10.4: the Codex leaves the items a daily is collecting. Weekly "12 dailies" pays 2.98M z + 8 gift boxes, so finish 3 a day. A swap costs 500 z x highest level: never clicked (its button looks like a claim button!). Attendance pays itself; season pass claimed since v1.10.1. MVP rooms and Kitchen: NPC requests appear at Lv 50 |
 | [ ] | Tower, relics | from Lv 70 |
 | [ ] | Homunculus, guild, arena | |
-| [ ] | Offline map | |
+| [x] | Offline map, hunt route | offline hunting uses the last map hunted, which the script picks; best left unset. The route only rotates maps on a timer: not needed |
 | [-] | Chat, donations, account, party slots over 100k | the player's call |
 
 ## Rules learned the hard way
