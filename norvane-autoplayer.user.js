@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.13.1
+// @version      1.13.2
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.13.1';
+  const VERSION = '1.13.2';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -2127,14 +2127,17 @@
     if (anyModalOpen() || userBusy() || !data() || phase() !== 'playing' || S().progress.torre || party().filaDeChefes || !lastDecision) return;
     const full = (party().mapasAntigos || []).length >= 45; // at 50 new maps are lost
     if (!(full ? /^(exp|gear|loot|catch-up|bestiary)/ : /^(exp|gear|loot)/).test(lastDecision.why)) return;
-    const t = treasurePlan(); if (!t.run || !due('treasure', 60000)) return;
+    const t = treasurePlan(); if (!t.run) return;
+    // A run often drops the next map, so a full pile would never end: one run per 15 min, more only when zeny is short.
+    if (/maps held/.test(t.why) && cash().mode !== 'low' && Date.now() - (mem.treasureAt || 0) < 15 * 60000) return;
+    if (!due('treasure', 60000)) return;
     let h = firstProps('onExplorar', (p) => p.party);
     if (!h) {
       const g = $('[data-guia=aba-mapas]'); if (g) { click(g.matches('button') ? g : g.querySelector('button') || g); await sleep(300); }
       const b = roomAction(/^(treasures?|tesouros?)$/i) || $$('button').filter((x) => visible(x) && /^(treasures?|treasure maps?|tesouros)$/i.test(x.textContent.trim())).pop(); if (!b) { log('treasure: the menu entry was not found'); await closeModals(); return; }
       click(b); h = await waitFor(() => firstProps('onExplorar', (p) => p.party), 1500); if (!h) { await closeModals(); return; }
     }
-    mem.treasure = { t: Date.now(), shards: shards(false) }; saveMem();
+    mem.treasure = { t: Date.now(), shards: shards(false) }; mem.treasureAt = Date.now(); saveMem();
     log(`treasure: running a ${t.run.salaId.replace('mapa_', '')} map (${t.why})`);
     h.onExplorar(t.run.uid); await sleep(500); await closeModals();
   }
