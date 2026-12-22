@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.8.2
+// @version      1.8.3
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.8.2';
+  const VERSION = '1.8.3';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -1772,7 +1772,7 @@
   // queue collects its full loot in ~10 s to half the fight's time while the party keeps hunting. So: beat
   // every safe boss once, weakest first, then collect all of them whenever they are ready.
   let bossRooms = null; // {id: {level, hp, atk, mvp}} taken from the queue window
-  const inBossRoom = () => /^(mini|mvp)_/.test(S().progress.roomId || '') || !!(bossRooms || {})[S().progress.roomId];
+  const inBossRoom = () => phase() === 'playing' && (/^(mini|mvp)_/.test(S().progress.roomId || '') || !!(bossRooms || {})[S().progress.roomId]); // in town the game still names the last boss room
   function partyDps() { // from the game's own damage meter
     const ok = (v) => v && typeof v === 'object' && 'gasto' in v && 'kills' in v && v.dano;
     const dps = (v) => (v.segundosDeDano > 60 ? Object.values(v.dano).reduce((a, d) => a + (d.total || 0), 0) / v.segundosDeDano : mem.dps || 0);

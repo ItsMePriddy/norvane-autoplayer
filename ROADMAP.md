@@ -16,7 +16,7 @@ Status: [x] done and seen working live Â· [~] partly done or not verified live Â
 | [x] | Talents | value per zeny |
 | [~] | Forge: craft, fuse, affixes, dismantle | v1.7.0: planner tested on a copy of real gear; 2 weapons + 5 armor pieces crafted live; the armor stayed unworn at +0, so v1.8.1 refines fresh pieces to +4 first. Later: MVP coins (6) max out one affix; craft copies of a weapon as fusion food |
 | [ ] | Cards: socket, album, recycle | |
-| [~] | Mini-bosses, MVPs, boss queue | v1.8.0: fight once, then collect; first live fight pending. Dead Branch (random boss for zeny) not used: 960k z |
+| [~] | Mini-bosses, MVPs, boss queue | v1.8.0: fight once, then collect; first live win: Eclipse (Lv 31) in 145 s without losses. Dead Branch (random boss for zeny) not used: 960k z |
 | [ ] | Champions, Treasure Maps, map Domain | |
 | [ ] | Kitchen and food | |
 | [ ] | Boss shop (MVP coins), boxes | |
