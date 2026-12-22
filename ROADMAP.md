@@ -14,7 +14,7 @@ Status: [x] done and seen working live Â· [~] partly done or not verified live Â
 | [x] | Refining | live: all worn pieces +4, weapons +7; keeps 250 Elunium |
 | [~] | Codex (maps, gear) | paid tiers only when rich and under 2 h of measured income |
 | [x] | Talents | value per zeny |
-| [~] | Forge: craft, fuse, affixes, dismantle | v1.7.0: planner tested on a copy of real gear; 6 pieces crafted live. Later: MVP coins (6) max out one affix; craft copies of a weapon as fusion food |
+| [~] | Forge: craft, fuse, affixes, dismantle | v1.7.0: planner tested on a copy of real gear; 2 weapons + 5 armor pieces crafted live; the armor stayed unworn at +0, so v1.8.1 refines fresh pieces to +4 first. Later: MVP coins (6) max out one affix; craft copies of a weapon as fusion food |
 | [ ] | Cards: socket, album, recycle | |
 | [~] | Mini-bosses, MVPs, boss queue | v1.8.0: fight once, then collect; first live fight pending. Dead Branch (random boss for zeny) not used: 960k z |
 | [ ] | Champions, Treasure Maps, map Domain | |

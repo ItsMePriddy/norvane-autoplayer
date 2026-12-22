@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.8.0
+// @version      1.8.1
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.8.0';
+  const VERSION = '1.8.1';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -835,7 +835,21 @@
         out.push({ id, m, name: it.name || e.itemId, l, target, z, ore, n: refineOre(l), score: (weapon ? (dealer ? 6 : 3) : 1) * REFINE_CHANCE[l] / z });
       }
     }
+    for (const e of freshPieces()) {
+      const it = D.items[e.itemId], l = e.refineLevel || 0;
+      if (l < 4) out.push({ id: e.instanceId, m: e.wearer, name: it.name || e.itemId, l, target: 4, z: refineZeny(l), ore: oreOf(it), n: refineOre(l), score: 5 / refineZeny(l) });
+    }
     return out.sort((a, b) => b.score - a.score);
+  }
+  // Current-tier pieces in the bag for a slot where a hunter still wears an older family.
+  function freshPieces() {
+    const top = mapContext().topFam, D = data(), seen = new Set(), out = []; if (!D || top < 1) return out;
+    for (const e of party().equipmentInventory || []) {
+      const x = setOf(e.itemId), it = D.items[e.itemId]; if (!x || !it || x.fam !== top || x.slot === 'weapon' || seen.has(e.itemId)) continue;
+      const wearer = fieldMembers().find((m) => { const w = setOf((wornIn(m, x.slot) || {}).itemId); return lineOf(m) === x.line && (it.requiredLevel || 1) <= m.level && w && w.fam < top; });
+      if (wearer) { seen.add(e.itemId); out.push(Object.assign({}, e, { wearer })); }
+    }
+    return out;
   }
   function refineOreNeed() {
     const need = Object.fromEntries(ORES.map((o) => [o, 0]));
@@ -903,6 +917,8 @@
     const field = fieldMembers().filter((m) => m.jobId !== 'novice');
     const pieceId = (fam, line, slot) => `set_${FAMILIES[fam]}_${line}_${slot}`;
     const fits = (id, m) => D.items[id] && (D.items[id].requiredLevel || 1) <= m.level;
+    // An armor piece only replaces a refined older one at +4, which takes 4 Elunium.
+    const eluFree = bagCount('elunium') - 4 * freshPieces().filter((e) => (e.refineLevel || 0) < 4).length >= 4;
     // 1. Craft: the best weapon that is clearly better, then set pieces nobody has dropped yet.
     for (const m of field) {
       const line = lineOf(m), cur = weaponValue(m, wornIn(m, 'weapon'));
@@ -915,7 +931,7 @@
       if (fam < top - 1 || fam < 1) continue; // about to be replaced
       for (const slot of SET_SLOTS.filter((q) => q !== 'weapon')) {
         const id = pieceId(fam, line, slot), w = setOf((wornIn(m, slot) || {}).itemId);
-        if (!fits(id, m) || refused(id) || (w && w.fam >= fam) || p.equipmentInventory.concat(m.equipmentInventory || []).some((e) => e.itemId === id)) continue;
+        if (!fits(id, m) || refused(id) || ((mem.forgeMade || {})[m.id + ':' + id] || 0) > Date.now() - 3 * 86400e3 || (w && !eluFree) || (w && w.fam >= fam) || p.equipmentInventory.concat(m.equipmentInventory || []).some((e) => e.itemId === id)) continue;
         out.craft.push({ id, m, weapon: false, n: CRAFT_ARMOR[fam], score: 1 + (isDealer(m) ? 1 : 0) });
       }
     }
@@ -976,6 +992,7 @@
       if (what === 'craft') {
         const h = await forgeTab(3, 'onFabricar'); if (!h) break;
         const ok = h.onFabricar(x.id, 'common'); await sleep(200);
+        if (ok) { mem.forgeMade = mem.forgeMade || {}; mem.forgeMade[x.m.id + ':' + x.id] = Date.now(); saveMem(); }
         if (!ok) { no(x.id); log(`forge: ${nameOf(x.id)} refused`); } else log(`forge: crafted ${nameOf(x.id)} for ${x.m.name} (${x.n} ${x.weapon ? 'weapon' : 'armor'} fragments)`);
       } else if (what === 'fuse') {
         const h = await forgeTab(2, 'onFundir'); if (!h) break;
@@ -1757,8 +1774,12 @@
   let bossRooms = null; // {id: {level, hp, atk, mvp}} taken from the queue window
   const inBossRoom = () => /^(mini|mvp)_/.test(S().progress.roomId || '') || !!(bossRooms || {})[S().progress.roomId];
   function partyDps() { // from the game's own damage meter
-    for (const f of fibers()) for (const v of Object.values(f.memoizedProps && typeof f.memoizedProps === 'object' ? f.memoizedProps : {})) {
-      if (v && typeof v === 'object' && v.dano && v.segundosDeDano > 60 && 'gasto' in v) return Object.values(v.dano).reduce((a, d) => a + (d.total || 0), 0) / v.segundosDeDano;
+    const ok = (v) => v && typeof v === 'object' && 'gasto' in v && 'kills' in v && v.dano;
+    const dps = (v) => (v.segundosDeDano > 60 ? Object.values(v.dano).reduce((a, d) => a + (d.total || 0), 0) / v.segundosDeDano : mem.dps || 0);
+    for (const f of fibers()) {
+      const p = f.memoizedProps;
+      if (p && typeof p === 'object') for (const v of Object.values(p)) { if (ok(v)) return dps(v); if (v && ok(v.current)) return dps(v.current); }
+      for (let h = f.memoizedState, n = 0; h && typeof h === 'object' && n < 500; h = h.next, n++) { const v = h.memoizedState; if (ok(v)) return dps(v); if (v && ok(v.current)) return dps(v.current); }
     }
     return mem.dps || 0;
   }
