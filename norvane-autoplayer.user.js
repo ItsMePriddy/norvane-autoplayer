@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.8.1
+// @version      1.8.2
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.8.1';
+  const VERSION = '1.8.2';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -1749,7 +1749,7 @@
     const cur = st.progress.roomId;
     if (cur !== lastRoom) { if (lastRoom !== null) roomSince = Date.now(); lastRoom = cur; }
     if (st.progress.torre || ph === 'boss' ) { status = 'tower / boss fight: map choice paused'; return; } // never interrupt tower/boss runs
-    if (userBusy() || anyModalOpen()) return;
+    if (userBusy() || anyModalOpen() || inBossRoom()) return;
     if (!roomsLive && due('harvestRooms', 30000)) { if (await openMapList()) await closeModals(); }
     noteSetPieces(); noteRoomRate();
     const d = decideRoom();
@@ -1822,6 +1822,11 @@
     bossSettled();
     const p = party();
     if (anyModalOpen() || userBusy() || phase() !== 'playing' || inBossRoom() || S().progress.torre || !(p.abertos || []).includes('miniboss')) return;
+    if (p.filaDeChefes && mem.bossFight && !p.filaDeChefes.coleta && Date.now() - mem.bossFight.t > 15000 && due('bossStop', 20000)) {
+      const q = await openBossQueue(); // the party left the room mid-fight: clear the stuck queue, not a loss
+      if (q) { q.onParar(); await sleep(300); delete mem.bossFight; saveMem(); log('boss: the fight was interrupted; the queue is cleared'); }
+      await closeModals(); return;
+    }
     if (p.filaDeChefes || (p.filaRepetindo || []).length) return; // a queue is running, or the player repeats one
     const dps = partyDps(); if (dps) mem.dps = dps;
     if (bossRooms) { const b = bossPlan(); if (!b.collect.length && !b.fight) return; }
@@ -1862,6 +1867,7 @@
       doing = 'Codex'; if (F.codex) await taskCodex();
       doing = 'materials'; if (F.materials) await taskMaterials();
       doing = 'bosses'; if (F.bosses) await taskBosses();
+      if (inBossRoom() || mem.bossFight) { status = 'boss fight: everything else waits'; return; } // the map task would walk right out again
       doing = 'forging'; if (F.forge) await taskForge();
       doing = 'refining'; if (F.refine) await taskRefine();
       doing = 'potions'; if (F.potions) await taskPotions();
