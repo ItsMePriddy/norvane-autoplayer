@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.12.0
+// @version      1.12.1
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.12.0';
+  const VERSION = '1.12.1';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -1875,6 +1875,13 @@
     return true;
   }
   async function openMapList() {
+    // While hunting, the game's own "Change" button opens the list in every layout.
+    const ch = $('[data-guia=trocar]'), cb = ch && (ch.matches('button') ? ch : $('button', ch));
+    if (visible(cb)) {
+      click(cb); const l = await waitFor(() => firstProps('onSelect', (p) => p.rooms), 2000);
+      if (l) { roomsLive = l.rooms; return l; }
+      await closeModals();
+    }
     // Town window: "Hunt" tab then the "Hunt"/"Caçada" entry of its menu opens the map list.
     const tab = btnByText(/^(hunt|caçar)$/i);
     if (!tab) return false;
@@ -1906,7 +1913,7 @@
     if (!inTown && (d.room === cur || (!d.urgent && !stayedEnough && !(mem.banned[cur] > Date.now())))) return;
     if (!due('map', 20000)) return;
     log(`map: ${roomName(cur)} → ${roomName(d.room)} (${d.why})`);
-    await goToRoom(d.room);
+    if (!(await goToRoom(d.room))) log(`map: could not open ${roomName(d.room)} from the map list`);
   }
 
   // ---- mini-bosses and MVPs (decoded) ----
