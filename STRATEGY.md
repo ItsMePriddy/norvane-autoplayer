@@ -226,6 +226,8 @@ Line = (highest level)² × 25 (setting): 10k at Lv 20, 40k at Lv 40, 90k at Lv 
 
 * **Cards (v1.9.0):** socketing is free, so every card with a real effect for its wearer goes into current-family gear. A card comes back only when its piece is sold or dismantled, and a piece with cards cannot be used for fusion, so weak cards go to the album instead (one of each, reversible). Once a card is in the album, spare copies recycle for 10,000-30,000 zeny each. Strong cards and padlocked cards are never recycled. Album rewards start at 10 cards; 75 give 5% exp.
 
+* **Daily quests (v1.9.1):** a daily pays 100,000-260,000 zeny, several hours of hunting income, and the weekly for 12 dailies pays about 3 million. The map choice therefore follows an open daily first (after class trials), on the map where it finishes soonest, if that takes under 3 hours.
+
 ## Things the script leaves to you
 
 * **MVPs, mini-bosses, the Queue, the Tower.** The rebirth trial needs an MVP level 80+ kill; the Tower needs 3 chars at 50+. Run these yourself (the script won't interrupt them).

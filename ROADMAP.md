@@ -7,7 +7,7 @@ Status: [x] done and seen working live Â· [~] partly done or not verified live Â
 
 | | Mechanic | State and next step |
 |---|---|---|
-| [x] | Map choice | trial > catch-up > loot when short > gear > exp |
+| [x] | Map choice | trial > daily quest > catch-up > loot when short > gear > exp |
 | [~] | Hunting mode (Together / Spread / Puller) | v1.7.0: measured per map (clock-simulated); first live result pending |
 | [~] | Potions | HP: cheaper with a healer. SP: fighters stop buying when over 40% of income; automatic trigger seen live (213k/h potions vs 32k/h income) |
 | [x] | Selling, padlocks | live: 184k from the old pile, 91 drops padlocked |
@@ -17,10 +17,10 @@ Status: [x] done and seen working live Â· [~] partly done or not verified live Â
 | [~] | Forge: craft, fuse, affixes, dismantle | v1.7.0: planner tested on a copy of real gear; 2 weapons + 5 armor pieces crafted live; the armor stayed unworn at +0, so v1.8.1 refines fresh pieces to +4 first. Later: MVP coins (6) max out one affix; craft copies of a weapon as fusion food |
 | [~] | Cards: socket, album, recycle | v1.9.0: useful cards into current gear, one of each other card to the album, spares recycled (10k z up to Lv 40, 20k to Lv 80, 30k bosses). A socketed card only returns when its piece is sold or dismantled |
 | [~] | Mini-bosses, MVPs, boss queue | v1.8.0: fight once, then collect; live: Eclipse in 145 s, Munak in 105 s, full cycle seen; first collection due after 60 min. Dead Branch (random boss for zeny) not used: 960k z |
-| [ ] | Champions, Treasure Maps, map Domain | |
+| [ ] | Champions, Treasure Maps, map Domain | 40+ Treasure Maps (Byalan) wait in the bag; their feature is still locked: find what opens it |
 | [ ] | Kitchen and food | |
 | [ ] | Boss shop (MVP coins), boxes | |
-| [ ] | Dailies, weeklies, presence, season pass | quests claimed today; rest unchecked |
+| [~] | Dailies, weeklies, presence, season pass | v1.9.1: map follows open dailies (kill in map / race / element, collect). Weekly "12 dailies" pays 2.98M z + 8 gift boxes, so finish 3 a day. A swap costs about 500 z x highest level, not used. Presence and season: unchecked |
 | [ ] | Tower, relics | from Lv 70 |
 | [ ] | Homunculus, guild, arena | |
 | [ ] | Offline map | |

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.9.0
+// @version      1.9.1
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.9.0';
+  const VERSION = '1.9.1';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -1773,6 +1773,36 @@
     const urgent = !cur || cur.lv > low.level + 10 || cur.lv < low.level - 8;
     return { room: best.id, why: `catch-up: ${low.name} (Lv ${low.level}) leads on a map near their level`, urgent, catchUp: low.id };
   }
+  // Dailies: they pay far more than hunting (a "collect 100" paid 264k zeny), and the weekly for 12 dailies
+  // pays millions. For the ones a map can finish, go where it takes the least time.
+  function dailyPick(eligible) {
+    const d = party().diarias, D = data(); if (!d || !D || !roomsLive) return null;
+    const perH = Math.max(2000, Math.min(6000, rates().kills || 2500));
+    const week = (d.semanais || []).find((o) => o.tipo === 'diarias' && !o.entregue), share = week ? ((week.premio || {}).zeny || 0) / (week.alvo || 12) : 0;
+    let best = null;
+    for (const o of d.lista || []) {
+      if (o.entregue || !['mapa', 'raca', 'elemento', 'coleta'].includes(o.tipo)) continue;
+      const have = o.tipo === 'coleta' ? bagCount(o.chave) : Object.entries(party().mobKills || {}).reduce((a, [id, n]) => {
+        const m = D.monsters[id]; if (!m) return a;
+        const hit = o.tipo === 'mapa' ? ((roomsLive[o.chave] || {}).mobIds || []).includes(id) : !m.isMvp && (o.tipo === 'raca' ? m.race : m.element) === o.chave;
+        return a + (hit ? +n || 0 : 0);
+      }, 0) - (o.base || 0);
+      const rem = (o.alvo || 0) - have; if (rem <= 0) continue; // done: the quest task hands it in
+      for (const r of eligible) {
+        const ms = (((roomsLive[r.id] || {}).mobIds) || []).map((id) => D.monsters[id]).filter(Boolean); if (!ms.length) continue;
+        const f = o.tipo === 'mapa' ? (r.id === o.chave ? 1 : 0)
+          : o.tipo === 'coleta' ? ms.reduce((a, m) => a + (m.drops || []).filter((x) => x.itemId === o.chave).reduce((q, x) => q + (x.dropRate || 0) * ((x.minQty || 1) + (x.maxQty || 1)) / 2, 0), 0) / ms.length
+            : ms.filter((m) => (o.tipo === 'raca' ? m.race : m.element) === o.chave).length / ms.length;
+        if (!f) continue;
+        const hours = rem / (perH * f), pay = ((o.premio || {}).zeny || 0) + share;
+        if (hours > 3 || pay / hours < 60000) continue;
+        if (!best || hours < best.hours - 0.02 || (Math.abs(hours - best.hours) <= 0.02 && r.lv > best.r.lv)) best = { o, r, hours, rem, pay };
+      }
+    }
+    if (!best) return null;
+    const what = best.o.tipo === 'coleta' ? `${fmtN(best.rem)} more ${(D.items[best.o.chave] || {}).name || best.o.chave}` : `${fmtN(best.rem)} more kills`;
+    return { room: best.r.id, urgent: true, why: `daily quest: ${what}, about ${Math.max(1, Math.round(best.hours * 60))} min for ${fmtN((best.o.premio || {}).zeny || 0)} zeny` };
+  }
   function decideRoom() {
     const { field, lvAvg, P, eligible, topFam, needy, rows } = mapContext();
     if (powerSeen() === null && mem.power === undefined) return { room: S().progress.roomId, why: 'waiting: party power is not on screen (window too narrow)' };
@@ -1782,6 +1812,8 @@
 
     const tp = trialPick(eligible);
     if (tp) return tp;
+    const dq = cfg.features.quests && cfg.mapMode === 'auto' ? dailyPick(eligible) : null;
+    if (dq) return dq;
     const cu = catchUpPick(rows, field);
     if (cu) return cu;
     // Highest EXP-tagged map we qualify for (falls back to the highest map).
@@ -2229,7 +2261,7 @@
 `;
   const FEATURE_HELP = {
     popups: 'Click through NPC dialogs, promotion scenes, tutorial tips',
-    quests: 'Start/claim quests, turn in trials, dailies and requests',
+    quests: 'Start/claim quests, turn in trials, dailies and requests; hunts where an open daily finishes fastest (dailies pay 100-260k zeny, 12 a week pay millions)',
     jobs: 'Start class trials at Job 10 / 50 and rebirth at 99/50',
     skills: 'Set each fighter\'s rotation for mobbing: big AoE first and only on 2-3+ monsters, cheap single-target filler last, priority mode; keep Fire Wall / Provoke / Kyrie / Magnificat... in support slots',
     builds: "Keep plan characters on the plan's build; the build sets stats, skills and rotation (free to Lv 20, then Lv × 1,500 z)",
@@ -2552,7 +2584,7 @@
   }
   if (window.NVA && window.NVA.stop) window.NVA.stop(); // re-injection replaces the old instance
   window.NVA = {
-    state: S, phase, decideRoom, objectives, trackerLines, forecast, mapContext, talentPlan, mercWants, cash, refinePlan, bossPlan, setBossRooms: (x) => { bossRooms = x; }, partyDps, cardPlan, cardValue, forgePlan, forgeStep, potionWant, spWant, modeTarget, modeRec, trackMode, mapValue, estimate, materialKeep, data, partyWants, planSlots, skillsDiff, wantedRotation, codex: () => codexSnap, lastRun, config: cfg, memory: mem, log: logLines, tick, propsWith, version: VERSION,
+    state: S, phase, decideRoom, objectives, trackerLines, forecast, mapContext, talentPlan, mercWants, cash, refinePlan, bossPlan, setBossRooms: (x) => { bossRooms = x; }, partyDps, dailyPick, cardPlan, cardValue, forgePlan, forgeStep, potionWant, spWant, modeTarget, modeRec, trackMode, mapValue, estimate, materialKeep, data, partyWants, planSlots, skillsDiff, wantedRotation, codex: () => codexSnap, lastRun, config: cfg, memory: mem, log: logLines, tick, propsWith, version: VERSION,
     stop() { timers.forEach(clearInterval); const el = document.getElementById('nva-panel'); if (el) el.remove(); },
   };
   boot();
