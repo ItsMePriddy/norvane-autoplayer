@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.12.1
+// @version      1.12.2
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.12.1';
+  const VERSION = '1.12.2';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -1951,8 +1951,10 @@
     out.fight = cands.sort((a, b) => a.danger - b.danger)[0] || null;
     return out;
   }
+  // Narrow windows drop the menus and show plain "Change / Treasures / Queue" buttons beside the map instead.
+  const roomAction = (re) => $$('button.room-action').find((b) => visible(b) && re.test(b.textContent.trim()));
   async function openBossQueue() {
-    let q = $('[data-guia=botao-fila]');
+    let q = $('[data-guia=botao-fila]') || roomAction(/^(queue|fila)$/i);
     if (!q) {
       const g = $('[data-guia=menu-chefes]'); const m = (g && (g.matches('button') ? g : g.querySelector('button'))) || $$('button').find((b) => visible(b) && !b.closest('#nva-panel') && /mini-?\s?(boss|chefe).*mvp/i.test((b.title || '') + (b.getAttribute('aria-label') || ''))); if (!m) return null;
       m.click(); q = await waitFor(() => $('[data-guia=botao-fila]'), 1200); if (!q) return null;
@@ -1982,11 +1984,11 @@
     const busy = () => cfg.features.quests && cfg.features.map && !!dailyPick(mapContext().eligible);
     if (bossRooms) { const b = bossPlan(); if (!b.collect.length && (!b.fight || busy())) return; }
     if (!due('bosses', 60000)) return;
-    const h = await openBossQueue(); if (!h) { await closeModals(); return; }
+    const h = await openBossQueue(); if (!h) { if (due('bossNoWindow', 600000)) log('boss: the queue window did not open'); await closeModals(); return; }
     bossRooms = {};
     for (const [id, q] of Object.entries(h.mvpRooms)) { const m = h.monstros[q.mvpMonsterId]; if (m && !q.soDaTorre) bossRooms[id] = { name: m.name || id, level: m.level || 1, hp: m.hp, atk: m.atk, mvp: !!m.isMvp }; }
     const b = bossPlan();
-    if (b.collect.length) { h.onCacar(b.collect, false); log(`boss: collecting ${b.collect.map((id) => bossRooms[id].name).join(', ')} while hunting`); }
+    if (b.collect.length) { b.collect.splice(5); /* the queue holds 5 */ h.onCacar(b.collect, false); log(`boss: collecting ${b.collect.map((id) => bossRooms[id].name).join(', ')} while hunting`); }
     else if (b.fight && !busy()) { mem.bossFight = { id: b.fight.id, t: Date.now() }; saveMem(); h.onCacar([b.fight.id], false); log(`boss: fighting ${bossRooms[b.fight.id].name} (about ${b.fight.secs} s)`); }
     await sleep(300);
     if (anyModalOpen() && !inBossRoom()) await closeModals();
@@ -2022,8 +2024,8 @@
     const t = treasurePlan(); if (!t.run || !due('treasure', 60000)) return;
     let h = firstProps('onExplorar', (p) => p.party);
     if (!h) {
-      const g = $('[data-guia=aba-mapas]'); if (!g) return; click(g.matches('button') ? g : g.querySelector('button') || g); await sleep(300);
-      const b = $$('button').filter((x) => visible(x) && /^(treasures?|treasure maps?|tesouros)$/i.test(x.textContent.trim())).pop(); if (!b) { log('treasure: the menu entry was not found'); await closeModals(); return; }
+      const g = $('[data-guia=aba-mapas]'); if (g) { click(g.matches('button') ? g : g.querySelector('button') || g); await sleep(300); }
+      const b = roomAction(/^(treasures?|tesouros?)$/i) || $$('button').filter((x) => visible(x) && /^(treasures?|treasure maps?|tesouros)$/i.test(x.textContent.trim())).pop(); if (!b) { log('treasure: the menu entry was not found'); await closeModals(); return; }
       click(b); h = await waitFor(() => firstProps('onExplorar', (p) => p.party), 1500); if (!h) { await closeModals(); return; }
     }
     mem.treasure = { t: Date.now(), shards: shards(false) }; saveMem();
