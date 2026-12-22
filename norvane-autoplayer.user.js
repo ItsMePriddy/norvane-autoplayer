@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.12.2
+// @version      1.13.0
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.12.2';
+  const VERSION = '1.13.0';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -188,6 +188,7 @@
       mercenary: true,   // hire the mercenary healer when the party needs her
       talents: true,     // buy talent levels (best value per zeny first)
       codex: true,       // turn in Codex materials/gear and open paid Codex tiers
+      bestiary: true,    // collect kill milestones, and finish the well-paid ones that are close
     },
     plan: DEFAULT_PLAN,
     planVersion: PLAN_VERSION,
@@ -887,7 +888,8 @@
     for (; tries < 25;) {
       const x = nextRefine(); if (!x) break;
       const h = firstProps('onRefine'); if (!h) break;
-      const z0 = party().zeny; const res = h.onRefine(x.id, false) || {}; await sleep(120);
+      const rich = x.l >= 5 && bagCount(x.ore === 'elunium' ? 'elunium_enriquecido' : 'oridecon_enriquecido') > 0; // +15% chance, no level lost
+      const z0 = party().zeny; const res = h.onRefine(x.id, rich) || {}; await sleep(120);
       if (res.reason && res.reason !== 'failed') { log(`refine: ${x.name} refused (${res.reason})`); break; }
       const paid = Math.min(x.z, Math.max(0, z0 - party().zeny) || x.z); tries++; zeny += paid; spent += paid;
       if (res.success) { ups++; last[`${x.m.name}: ${x.name}`] = x.l + 1; if (x.l + 1 === 4) { mem.refined = mem.refined || {}; mem.refined[x.id] = 1; saveMem(); } }
@@ -919,7 +921,7 @@
     return ((c ? it.weaponMatk : it.weaponAtk) || 0) * (RARITY_MULT[e.rarity] || 1) * (1 + pct / 100);
   }
   function forgePlan() {
-    const D = data(); const out = { craft: [], fuse: null, reroll: null, scrap: [] }; if (!D) return out;
+    const D = data(); const out = { craft: [], fuse: null, max: null, reroll: null, scrap: [] }; if (!D) return out;
     const p = party(), top = mapContext().topFam, z = p.zeny, c = cash(), floor = c.mode === 'low' ? 2 * c.line : c.line;
     const refused = (k) => ((mem.forgeNo || {})[k] || 0) > Date.now();
     const all = p.equipmentInventory.concat(...p.members.map((m) => m.equipmentInventory || []));
@@ -964,6 +966,13 @@
       for (const e of spare.filter((q) => !(q.cards || []).length && q.rarity === x.e.rarity && setOf(q.itemId).fam === fam).sort((a, b) => pts(b) - pts(a) || (a.refineLevel || 0) - (b.refineLevel || 0))) { if (sum >= 100) break; use.push(e); sum += pts(e); }
       if (sum >= 100) { out.fuse = { m: x.m, e: x.e, use, price, to: RARITIES[step] }; break; }
     }
+    // MVP coins: 6 raise an affix to its maximum (attack: 20%). Only on weapons that stay for 10 more levels.
+    if (bagCount('mvp_coin') >= 6) for (const m of field.filter(isDealer)) {
+      const e = wornIn(m, 'weapon'), x = e && setOf(e.itemId); if (!x || x.fam < top || refused('max' + e.instanceId)) continue;
+      const next = D.items[pieceId(x.fam + 1, x.line, 'weapon')]; if (next && (next.requiredLevel || 1) <= m.level + 10) continue;
+      const i = (e.affixes || []).findIndex((a) => a.kind === PCT(isCaster(m)) && a.value <= 15); if (i < 0) continue;
+      if (!out.max || e.affixes[i].value < out.max.e.affixes[out.max.i].value) out.max = { m, e, i };
+    }
     // 4. Affixes: every damage weapon should carry 10%+ attack. Shards for a weapon still to craft come first.
     const wantW = out.craft.filter((x) => x.weapon).reduce((a, x) => a + x.n, 0);
     if (!(p.bancada || {}).escolha) for (const m of field.filter(isDealer).sort((a, b) => b.level - a.level)) {
@@ -983,9 +992,9 @@
   const affixScore = (m, a) => (a.kind === PCT(isCaster(m)) ? a.value : a.kind === 'stat' ? a.value * (({ ranger: { dex: 1.5, agi: 1 }, arcane: { int: 1.5, dex: 1 }, merchant: { str: 1.5, dex: 1, agi: 1 } }[lineOf(m)] || { str: 1, agi: 1, dex: 1 })[a.stat] || 0.2) : a.kind === 'exp_percent' ? a.value * 0.7 : 0);
   const forgeStep = (F) => {
     const c = F.craft.find((x) => shards(x.weapon) >= x.n); if (c) return ['craft', c];
-    if (F.fuse) return ['fuse', F.fuse]; if (F.reroll) return ['reroll', F.reroll]; if (F.scrap.length) return ['scrap', F.scrap]; return null;
+    if (F.fuse) return ['fuse', F.fuse]; if (F.max) return ['max', F.max]; if (F.reroll) return ['reroll', F.reroll]; if (F.scrap.length) return ['scrap', F.scrap]; return null;
   };
-  const forgeText = ([w, x]) => { const n = (id) => (data().items[id] || {}).name || id; return w === 'craft' ? `craft ${n(x.id)} for ${x.m.name}` : w === 'fuse' ? `fuse ${x.m.name}'s ${n(x.e.itemId)} to ${x.to}` : w === 'reroll' ? `reroll an affix on ${x.m.name}'s weapon` : `dismantle ${x.length} spare pieces`; };
+  const forgeText = ([w, x]) => { const n = (id) => (data().items[id] || {}).name || id; return w === 'craft' ? `craft ${n(x.id)} for ${x.m.name}` : w === 'fuse' ? `fuse ${x.m.name}'s ${n(x.e.itemId)} to ${x.to}` : w === 'max' ? `raise ${x.m.name}'s weapon attack to +20% (6 MVP coins)` : w === 'reroll' ? `reroll an affix on ${x.m.name}'s weapon` : `dismantle ${x.length} spare pieces`; };
   async function forgeTab(i, handler) { // refine, affixes, fuse, craft, dismantle
     const t = $$('.modal-forja .visual-abas .visual-aba')[i]; if (!t) return null;
     if (t.getAttribute('aria-selected') !== 'true') t.click();
@@ -1011,6 +1020,11 @@
         for (const e of x.use) if (e.locked) { h.onTravar(e.instanceId); await sleep(60); } // only pieces this script locked by refining
         const ok = (firstProps('onFundir') || h).onFundir(x.e.instanceId, x.use.map((e) => e.instanceId)); await sleep(200);
         if (!ok) { no('fuse' + x.e.instanceId); log(`forge: fusing ${nameOf(x.e.itemId)} refused`); } else log(`forge: ${x.m.name}'s ${nameOf(x.e.itemId)} is now ${x.to} (${x.use.length} spare pieces, ${fmtN(x.price)} z)`);
+      } else if (what === 'max') {
+        const h = await forgeTab(1, 'onMaximizar'); if (!h) { no('max' + x.e.instanceId); break; }
+        const old = x.e.affixes[x.i].value; h.onMaximizar(x.e.instanceId, x.i); await sleep(200);
+        const v = ((wornIn(party().members.find((m) => m.id === x.m.id), 'weapon') || {}).affixes || [])[x.i];
+        if (!v || v.value <= old) { no('max' + x.e.instanceId); log('forge: raising an affix with MVP coins was refused'); } else log(`forge: ${x.m.name}'s weapon attack +${old}% -> +${v.value}% for 6 MVP coins`);
       } else if (what === 'reroll') {
         const h = await forgeTab(1, 'onTrocar'); if (!h) break;
         const old = x.e.affixes[x.i], oldS = affixScore(x.m, old);
@@ -1237,6 +1251,81 @@
     if (anyModalOpen() || userBusy()) return;
     if (due('storage', 5 * 60000)) await openAndCall('[data-guia=botao-armazem]', 'onColetarTudo', 'storage');
     if (due('mail', 15 * 60000)) await openAndCall('[data-guia=botao-mensagens]', 'onResgatarTudo', 'gifts');
+    if (due('boxes', 5 * 60000)) for (const id of ['gift_box', 'old_blue_box', 'old_card_album', 'old_violet_box']) {
+      const n = Math.min(20, bagCount(id)), h = n && firstProps('onAbrirCaixa', (p) => typeof p.onSellOne === 'function'); if (!h) continue;
+      const got = h.onAbrirCaixa(id, n) || []; await sleep(150);
+      if (got.length) log(`collect: opened ${got.length} ${((data() || { items: {} }).items[id] || {}).name || id}`);
+    }
+  }
+
+  // ---- Bestiary (decoded) ----
+  // Every species pays at kill milestones, and only when collected by hand. Normal monsters: Elunium, ore,
+  // level x 5,000 zeny, enriched Elunium, a card; then the zeny again every 10,000 kills. Minis end with +1 to a
+  // stat for the whole account, MVPs with +1 to two or three. Champions pay fusion items once per type.
+  const BEST_MARKS = { mob: [100, 500, 1500, 4000, 10000], mini: [2, 8, 20, 40, 60], mvp: [1, 5, 15, 30, 50] };
+  const BEST_AGAIN = { mob: 10000, mini: 20, mvp: 10 };
+  const CHAMP_META = { juggernaut: 100, swift: 100, furious: 100, elusive: 100, wall: 50, warded: 50, ringleader: 50, vampire: 20, frost: 20, kyrie: 5, volatile: 5, ancient: 1 };
+  const bestKind = (m) => (m.bossClass !== 'Boss' ? 'mob' : m.isMvp ? 'mvp' : 'mini');
+  let roomMobs = null; // species of the normal maps; Tower-only ones have their own milestones
+  function isRoomMob(id) {
+    if (!roomMobs && roomsLive) roomMobs = new Set(Object.values(roomsLive).flatMap((r) => (r && r.mobIds) || []));
+    return !!roomMobs && roomMobs.has(id);
+  }
+  // Milestones reached and not collected yet: [{ id, n }].
+  function bestiaryDue() {
+    const D = data(), p = party(), out = []; if (!D || !p.codexMortes) return out;
+    const paid = p.codexMarcos || {}, mk = p.mobKills || {};
+    for (const id of new Set([...Object.keys(mk), ...Object.keys(p.codexMortes)])) {
+      const at = id.indexOf('@'); let n = 0;
+      if (at > 0) n = (mk[id] || 0) >= (CHAMP_META[id.slice(at + 1)] || Infinity) ? 1 : 0;
+      else {
+        const m = D.monsters[id]; if (!m) continue;
+        const k = bestKind(m), kills = (k === 'mob' ? p.codexMortes : mk)[id] || 0, marks = BEST_MARKS[k], last = marks[marks.length - 1];
+        if (k === 'mob' && !isRoomMob(id)) continue;
+        n = marks.filter((x) => kills >= x).length + (kills > last ? Math.floor((kills - last) / BEST_AGAIN[k]) : 0);
+      }
+      if (n > (paid[id] || 0)) out.push({ id, n: n - (paid[id] || 0) });
+    }
+    return out;
+  }
+  async function taskBestiary() {
+    if (anyModalOpen() || userBusy() || (mem.bestNo || 0) > Date.now()) return;
+    const n = bestiaryDue().reduce((a, x) => a + x.n, 0); if (!n || !due('bestiary', 60000)) return;
+    const mine = (p) => p.monsters && typeof p.onIrPraHunt === 'function';
+    const w = await openCatalog(/^besti[aá]r/i, 'onColetar', mine);
+    if (!w) return;
+    const bag = () => Object.fromEntries((party().inventory || []).map((i) => [i.itemId, i.quantity]));
+    const z0 = party().zeny, b0 = bag();
+    w.onColetar(); await sleep(400);
+    const left = bestiaryDue().reduce((a, x) => a + x.n, 0), z = Math.max(0, party().zeny - z0), b1 = bag();
+    if (left < n) {
+      spent -= z; soldOff += z; // a one-off, not income
+      const got = Object.keys(b1).filter((id) => b1[id] > (b0[id] || 0)).map((id) => `${b1[id] - (b0[id] || 0)} ${(data().items[id] || {}).name || id}`);
+      log(`bestiary: collected ${n - left} milestone${n - left > 1 ? 's' : ''}: ${[z ? fmtN(z) + ' zeny' : '', ...got.slice(0, 5)].filter(Boolean).join(', ') || 'done'}${got.length > 5 ? ', ...' : ''}`);
+    } else { mem.bestNo = Date.now() + 3600e3; saveMem(); log('bestiary: nothing was collected; next try in 1 h'); }
+    await closeModals();
+  }
+  // The 1,500-kill milestone pays level x 5,000 zeny per species: 10 min on a half-finished map can bring
+  // 300k. Go there while that beats a fair hourly rate for the party's level; far below its level, twice that.
+  function bestiaryPick(rows, lvAvg) {
+    const D = data(), done = party().codexMortes; if (!D || !done || !roomsLive) return null;
+    const here = S().progress.roomId, fair = 8 * cashLine() * (cash().mode === 'low' ? 0.5 : 1); let best = null;
+    for (const r of rows) {
+      if (r.st !== 'ok') continue;
+      const ms = ((roomsLive[r.id] || {}).mobIds || []).map((id) => D.monsters[id]).filter(Boolean); if (!ms.length) continue;
+      const e = estimate(r.id); if (!e || !e.known) continue;
+      // The big kill counter counts a kill up to 2.4 times; milestones count it once.
+      const perH = Math.min(17000, e.kills) / (ms.reduce((a, m) => a + (m.fatorDeCacada || 1), 0) / ms.length); if (!(perH > 0)) continue;
+      const goals = ms.map((m) => { const k = done[m.id] || 0; return { need: (k < 1500 ? 1500 : k < 20000 ? 20000 : (Math.floor(k / 10000) + 1) * 10000) - k, pay: 5000 * (m.level || 1) }; });
+      for (const g of goals) {
+        const pay = goals.filter((x) => x.need <= g.need).reduce((a, x) => a + x.pay, 0);
+        const hours = g.need * ms.length / perH, rate = pay / (hours + (r.id === here ? 0 : 0.03)); // about 2 min to change maps
+        if (hours > 1.5 || rate < fair * (r.lv < lvAvg - 12 ? 2 : 1) * (r.id === here ? 0.7 : 1)) continue;
+        if (!best || rate > best.rate) best = { r, hours, rate, pay };
+      }
+    }
+    if (!best) return null;
+    return { room: best.r.id, urgent: true, why: `bestiary: ${fmtN(best.pay)} zeny in about ${Math.max(1, Math.round(best.hours * 60))} min of kills` };
   }
 
   // 6. Party: create characters in free slots, leader catch-up, hunting mode.
@@ -1272,6 +1361,17 @@
   }
   const modeScore = (a) => (a && a.ms ? a.k / (a.ms / 3600e3) * Math.max(0.5, 1 - 0.02 * a.d / (a.ms / 3600e3)) : 0); // each death/h costs 2%
   const calmRoom = () => !roomsLive || !!roomsLive[S().progress.roomId]; // boss rooms and the Tower are not hunts
+  // With the same party, a mode that won by 25% on two maps, and lost on none, goes straight on elsewhere.
+  function modeHabit() {
+    const tail = modeKey().split('|').slice(1).join('|'), won = {};
+    for (const [k, x] of Object.entries(mem.modes || {})) {
+      if (k.split('|').slice(1).join('|') !== tail || Date.now() - x.t > 48 * 3600e3 || !MODES.every((m) => (x.m[m] || {}).n || (x.m[m] || {}).bad)) continue;
+      const l = MODES.filter((m) => !x.m[m].bad).sort((a, b) => modeScore(x.m[b]) - modeScore(x.m[a])); if (!l.length) continue;
+      const clear = l.length < 2 || modeScore(x.m[l[0]]) >= 1.25 * modeScore(x.m[l[1]]);
+      won[l[0]] = (won[l[0]] || 0) + (clear ? 1 : 0);
+    }
+    const ks = Object.keys(won); return ks.length === 1 && won[ks[0]] >= 2 ? ks[0] : null;
+  }
   function modeTarget() {
     if (cfg.huntMode !== 'auto') return cfg.huntMode;
     const cur = party().modoDeCacada || 'junto';
@@ -1279,6 +1379,7 @@
     const x = modeRec(); const n = (m) => (x.m[m] || {}).n || 0;
     const open = MODES.filter((m) => !(x.m[m] || {}).bad);
     if (!open.length) return 'junto';
+    const habit = modeHabit(); if (habit && open.includes(habit)) return habit;
     // A mode under 75% of the best after one round is out: no second round.
     const top = Math.max(...open.map((m) => modeScore(x.m[m]))), beaten = (m) => n(m) > 0 && modeScore(x.m[m]) < 0.75 * top;
     const todo = open.filter((m) => n(m) < MODE_ROUNDS && !beaten(m)).sort((a, b) => n(a) - n(b) || MODES.indexOf(a) - MODES.indexOf(b));
@@ -1439,7 +1540,7 @@
 
   // Open an entry of the catalog menu (bestiary / codex / talents).
   // Returns the window props; false = entry locked in game; null = could not try now.
-  async function openCatalog(re, prop) {
+  async function openCatalog(re, prop, pred) {
     if (anyModalOpen()) return null;
     const cat = $('[data-guia=catalogo]');
     if (!cat) return null;
@@ -1449,7 +1550,7 @@
     if (!b) { await closeModals(); return null; }
     if (b.disabled) { click(btn); return false; } // locked: close the menu again
     click(b);
-    const props = await waitFor(() => firstProps(prop), 2000);
+    const props = await waitFor(() => firstProps(prop, pred), 2000);
     if (!props) await closeModals();
     return props;
   }
@@ -1847,6 +1948,8 @@
     if (tp) return tp;
     const dq = cfg.features.quests && cfg.mapMode === 'auto' ? dailyPick(eligible) : null;
     if (dq) return dq;
+    const bp = cfg.features.bestiary && cfg.mapMode === 'auto' ? bestiaryPick(rows, lvAvg) : null;
+    if (bp) return bp;
     const cu = catchUpPick(rows, field);
     if (cu) return cu;
     // Highest EXP-tagged map we qualify for (falls back to the highest map).
@@ -2020,7 +2123,9 @@
   }
   async function taskTreasure() {
     treasureSettled();
-    if (anyModalOpen() || userBusy() || !data() || phase() !== 'playing' || S().progress.torre || party().filaDeChefes || !(lastDecision && /^(exp|gear|loot)/.test(lastDecision.why))) return;
+    if (anyModalOpen() || userBusy() || !data() || phase() !== 'playing' || S().progress.torre || party().filaDeChefes || !lastDecision) return;
+    const full = (party().mapasAntigos || []).length >= 45; // at 50 new maps are lost
+    if (!(full ? /^(exp|gear|loot|catch-up|bestiary)/ : /^(exp|gear|loot)/).test(lastDecision.why)) return;
     const t = treasurePlan(); if (!t.run || !due('treasure', 60000)) return;
     let h = firstProps('onExplorar', (p) => p.party);
     if (!h) {
@@ -2055,6 +2160,7 @@
       doing = 'equipment'; if (F.equip) await taskEquip();
       doing = 'selling'; if (F.sell) await taskSell();
       doing = 'collecting'; if (F.collect) await taskCollect();
+      doing = 'Bestiary'; if (F.bestiary) await taskBestiary();
       doing = 'party'; await taskParty();
       doing = 'Codex'; if (F.codex) await taskCodex();
       doing = 'materials'; if (F.materials) await taskMaterials();
@@ -2237,7 +2343,7 @@
   }
 
   // What the script will do next, soonest first. eta null = informational.
-  const INTERVAL = { equip: 90e3, sell: 180e3, storage: 300e3, mail: 900e3, questWindow: 120e3, party: 60e3, codex: 600e3, talents: 120e3, skills: 60e3, materials: 120e3, forge: 180e3, bosses: 60e3, treasure: 60e3, cards: 300e3, refine: 180e3, potions: 60e3 };
+  const INTERVAL = { bestiary: 60e3, equip: 90e3, sell: 180e3, storage: 300e3, mail: 900e3, questWindow: 120e3, party: 60e3, codex: 600e3, talents: 120e3, skills: 60e3, materials: 120e3, forge: 180e3, bosses: 60e3, treasure: 60e3, cards: 300e3, refine: 180e3, potions: 60e3 };
   const nextRun = (name) => Math.max(0, (lastRun[name] || 0) + INTERVAL[name] - Date.now());
   function upNext() {
     const out = []; const F = cfg.features; const now = Date.now();
@@ -2366,6 +2472,7 @@
     mercenary: 'Hire the mercenary healer when the field has no Heal, after wipes, or when cheap',
     talents: 'Buy talent levels: best value per zeny for your roles',
     codex: 'Turn in Codex materials and spare gear; open paid tiers',
+    bestiary: 'Collect Bestiary milestones as they are reached; make short trips to maps where a zeny milestone (level x 5,000 per species) is close',
     huntMode: 'Set the party hunting mode (3+ hunters); auto tries Together, Puller and Spread on each map and keeps the fastest',
     lineup: 'Field = plan characters by priority (bench the rest when a plan character needs the seat); Crusader set as puller',
   };
@@ -2501,6 +2608,7 @@
     const rp = refinePlan(c.mode), rn = rp[0];
     { const bp = bossPlan(), won = Object.keys(party().vitoriasNosChefes || {}).length; h += rowT('bosses', !(party().abertos || []).includes('miniboss') ? '<span class="n-dim">locked in game</span>' : `${won} beaten · ${bp.fight ? 'next fight: ' + esc(bossRooms[bp.fight.id].name) + ' (~' + bp.fight.secs + ' s)' : 'no safe new boss at this strength'}${bp.next ? ' · next loot in ' + Math.ceil(bp.next / 60) + ' min' : ''}`); }
     { const cp = cardPlan(), n = fieldMembers().reduce((a, m) => a + Object.keys(m.equipped || {}).reduce((x, s) => x + ((wornIn(m, s) || {}).cards || []).length, 0), 0); h += rowT('cards', `${n} socketed · ${Object.keys((party().albumDeCartas || {}).coladas || {}).length} in the album${cp.socket.length + cp.album.length + cp.recycle.length ? ` · next: ${cp.socket.length} to socket, ${cp.album.length} to paste, ${cp.recycle.length} kinds to recycle` : ''}`); }
+    { const n = bestiaryDue().reduce((a, x) => a + x.n, 0), b = roomsLive ? bestiaryPick(mapContext().rows, mapContext().lvAvg) : null; h += rowT('bestiary', `${n ? `<b>${n} ready to collect</b>` : 'all reached milestones collected'}${b ? ` · next trip: ${esc(roomName(b.room))}, ${esc(b.why.replace('bestiary: ', ''))}` : ' · no trip worth it now'}`); }
     { const t = treasurePlan(); h += rowT('treasure', `${t.have} of 50 maps held${t.run ? ' · next run: ' + esc(t.why) : ''}`); }
     { const fp = forgeOpen() && roomsLive ? forgePlan() : null, st = fp && forgeStep(fp); h += rowT('forge', fp ? `${st ? 'next: ' + esc(forgeText(st)) : fp.craft.length ? `saving for ${esc((data().items[fp.craft[0].id] || {}).name)} (${shards(fp.craft[0].weapon)}/${fp.craft[0].n})` : 'nothing to do'} · fragments ${shards(false)} armor, ${shards(true)} weapon` : '<span class="n-dim">Forge locked in game</span>'); }
     h += rowT('refine', !forgeOpen() ? '<span class="n-dim">Forge locked in game (Lv 25 and an NPC request)</span>' : rn ? `next: ${esc(rn.m.name)} ${esc(rn.name)} +${rn.l + 1} · ${fmtN(rn.z)} z, ${bagCount(rn.ore)}/${rn.n} ${rn.ore} · ${rp.length} left` : 'nothing left to refine');
@@ -2670,7 +2778,7 @@
   }
   if (window.NVA && window.NVA.stop) window.NVA.stop(); // re-injection replaces the old instance
   window.NVA = {
-    state: S, phase, decideRoom, objectives, trackerLines, forecast, mapContext, talentPlan, mercWants, cash, refinePlan, bossPlan, setBossRooms: (x) => { bossRooms = x; }, partyDps, treasurePlan, dailyPick, cardPlan, cardValue, forgePlan, forgeStep, potionWant, spWant, modeTarget, modeRec, trackMode, mapValue, estimate, materialKeep, data, partyWants, planSlots, skillsDiff, wantedRotation, codex: () => codexSnap, lastRun, config: cfg, memory: mem, log: logLines, tick, propsWith, version: VERSION,
+    state: S, phase, decideRoom, objectives, trackerLines, forecast, mapContext, talentPlan, mercWants, cash, refinePlan, bossPlan, setBossRooms: (x) => { bossRooms = x; }, partyDps, treasurePlan, bestiaryDue, bestiaryPick, modeHabit, dailyPick, cardPlan, cardValue, forgePlan, forgeStep, potionWant, spWant, modeTarget, modeRec, trackMode, mapValue, estimate, materialKeep, data, partyWants, planSlots, skillsDiff, wantedRotation, codex: () => codexSnap, lastRun, config: cfg, memory: mem, log: logLines, tick, propsWith, version: VERSION,
     stop() { timers.forEach(clearInterval); const el = document.getElementById('nva-panel'); if (el) el.remove(); },
   };
   boot();
