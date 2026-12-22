@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.7.0
+// @version      1.8.0
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.7.0';
+  const VERSION = '1.8.0';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -172,6 +172,7 @@
       sell: true,        // sell surplus gear up to your auto-sell rarity
       materials: true,   // sell materials the Codex and quests do not need
       refine: true,      // refine worn set gear while it is cheap
+      bosses: true,      // fight each safe boss once, then collect the beaten ones off cooldown
       forge: true,       // craft missing set pieces, fuse, reroll weapon affixes, dismantle for fragments
       potions: true,     // cheaper HP potions while someone heals and nobody dies
       cash: true,        // loot maps while zeny is short, exp maps otherwise
@@ -1749,6 +1750,71 @@
     await goToRoom(d.room);
   }
 
+  // ---- mini-bosses and MVPs (decoded) ----
+  // A boss room costs nothing; cooldown 60-90 min (mini) or 2-4 h (MVP). Once a boss has been beaten, the
+  // queue collects its full loot in ~10 s to half the fight's time while the party keeps hunting. So: beat
+  // every safe boss once, weakest first, then collect all of them whenever they are ready.
+  let bossRooms = null; // {id: {level, hp, atk, mvp}} taken from the queue window
+  const inBossRoom = () => /^(mini|mvp)_/.test(S().progress.roomId || '') || !!(bossRooms || {})[S().progress.roomId];
+  function partyDps() { // from the game's own damage meter
+    for (const f of fibers()) for (const v of Object.values(f.memoizedProps && typeof f.memoizedProps === 'object' ? f.memoizedProps : {})) {
+      if (v && typeof v === 'object' && v.dano && v.segundosDeDano > 60 && 'gasto' in v) return Object.values(v.dano).reduce((a, d) => a + (d.total || 0), 0) / v.segundosDeDano;
+    }
+    return mem.dps || 0;
+  }
+  function bossPlan() {
+    const p = party(); const out = { collect: [], fight: null, next: 0 };
+    if (!bossRooms || !(p.abertos || []).includes('miniboss')) return out;
+    const t = Date.now() / 1000, top = Math.max(...p.members.map((m) => m.level)), cd = p.mvpCooldowns || {}, won = p.vitoriasNosChefes || {};
+    const tank = Math.max(...fieldMembers().map((m) => m.maxHp || 0)); const dps = mem.dps || 0; const healer = hasHealer(fieldMembers());
+    const cands = [];
+    for (const [id, b] of Object.entries(bossRooms)) {
+      if (b.level - 3 > top || (b.mvp && !(p.abertos || []).includes('mvp'))) continue;
+      const wait = (cd[id] || 0) - t;
+      if (won[id] !== undefined) { if (wait <= 0) out.collect.push(id); else out.next = out.next ? Math.min(out.next, wait) : wait; continue; }
+      const lost = (mem.bossLost || {})[id];
+      if (wait > 0 || (lost && partyPower() < lost.power * 1.12)) continue;
+      // Safe: under 8 min at the measured damage, and one hit takes at most 12% of the biggest HP bar (6% without a healer). A loss only costs the cooldown.
+      if (!dps || b.hp / dps > 480 || b.atk > (healer ? 0.12 : 0.06) * tank) continue;
+      cands.push({ id, secs: Math.round(b.hp / dps), danger: b.atk * b.hp });
+    }
+    out.fight = cands.sort((a, b) => a.danger - b.danger)[0] || null;
+    return out;
+  }
+  async function openBossQueue() {
+    let q = $('[data-guia=botao-fila]');
+    if (!q) {
+      const g = $('[data-guia=menu-chefes]'); const m = (g && (g.matches('button') ? g : g.querySelector('button'))) || $$('button').find((b) => visible(b) && !b.closest('#nva-panel') && /mini-?\s?(boss|chefe).*mvp/i.test((b.title || '') + (b.getAttribute('aria-label') || ''))); if (!m) return null;
+      m.click(); q = await waitFor(() => $('[data-guia=botao-fila]'), 1200); if (!q) return null;
+    }
+    q.click(); return waitFor(() => firstProps('onCacar', (p) => p.mvpRooms && p.monstros), 1500);
+  }
+  function bossSettled() { // the last fight ended: note a loss so it is not repeated at the same strength
+    const f = mem.bossFight; if (!f || inBossRoom() || party().filaDeChefes) return;
+    if (Date.now() - f.t < 8000) return; // still travelling there
+    delete mem.bossFight; const won = (party().vitoriasNosChefes || {})[f.id] !== undefined; const name = (bossRooms && bossRooms[f.id] || {}).name || f.id;
+    if (won) { if (mem.bossLost) delete mem.bossLost[f.id]; log(`boss: beat ${name} in ${Math.round((Date.now() - f.t) / 1000)} s. From now on its loot is collected without a fight`); }
+    else { (mem.bossLost = mem.bossLost || {})[f.id] = { power: partyPower() }; log(`boss: lost to ${name}; next try at ${Math.ceil(partyPower() * 1.12)} power`); }
+    saveMem();
+  }
+  async function taskBosses() {
+    bossSettled();
+    const p = party();
+    if (anyModalOpen() || userBusy() || phase() !== 'playing' || inBossRoom() || S().progress.torre || !(p.abertos || []).includes('miniboss')) return;
+    if (p.filaDeChefes || (p.filaRepetindo || []).length) return; // a queue is running, or the player repeats one
+    const dps = partyDps(); if (dps) mem.dps = dps;
+    if (bossRooms) { const b = bossPlan(); if (!b.collect.length && !b.fight) return; }
+    if (!due('bosses', 60000)) return;
+    const h = await openBossQueue(); if (!h) { await closeModals(); return; }
+    bossRooms = {};
+    for (const [id, q] of Object.entries(h.mvpRooms)) { const m = h.monstros[q.mvpMonsterId]; if (m && !q.soDaTorre) bossRooms[id] = { name: m.name || id, level: m.level || 1, hp: m.hp, atk: m.atk, mvp: !!m.isMvp }; }
+    const b = bossPlan();
+    if (b.collect.length) { h.onCacar(b.collect, false); log(`boss: collecting ${b.collect.map((id) => bossRooms[id].name).join(', ')} while hunting`); }
+    else if (b.fight) { mem.bossFight = { id: b.fight.id, t: Date.now() }; saveMem(); h.onCacar([b.fight.id], false); log(`boss: fighting ${bossRooms[b.fight.id].name} (about ${b.fight.secs} s)`); }
+    await sleep(300);
+    if (anyModalOpen() && !inBossRoom()) await closeModals();
+  }
+
   // --------------------------------------------------------------- loop ----
   let running = false;
   async function tick() {
@@ -1758,8 +1824,11 @@
       if (!S()) { status = 'waiting for game'; return; }
       const ph = phase();
       if (ph !== 'town' && ph !== 'playing') { status = 'phase: ' + ph; if (cfg.features.popups) await taskPopups(); return; }
-      trackWipes(); trackMode();
       const F = cfg.features;
+      if (ph === 'playing' && inBossRoom()) { // a boss fight: hands off until it is over
+        status = 'boss fight: everything else waits'; lastAliveCount = null; modeSeg = null; if (F.popups) await taskPopups(); return;
+      }
+      trackWipes(); trackMode();
       doing = 'dialogs and pop-ups'; if (F.popups) await taskPopups();
       doing = 'quests'; if (F.quests) await taskQuests();
       doing = 'job changes'; if (F.jobs) await taskJobs();
@@ -1771,6 +1840,7 @@
       doing = 'party'; await taskParty();
       doing = 'Codex'; if (F.codex) await taskCodex();
       doing = 'materials'; if (F.materials) await taskMaterials();
+      doing = 'bosses'; if (F.bosses) await taskBosses();
       doing = 'forging'; if (F.forge) await taskForge();
       doing = 'refining'; if (F.refine) await taskRefine();
       doing = 'potions'; if (F.potions) await taskPotions();
@@ -1946,7 +2016,7 @@
   }
 
   // What the script will do next, soonest first. eta null = informational.
-  const INTERVAL = { equip: 90e3, sell: 180e3, storage: 300e3, mail: 900e3, questWindow: 120e3, party: 60e3, codex: 600e3, talents: 120e3, skills: 60e3, materials: 120e3, forge: 180e3, refine: 180e3, potions: 60e3 };
+  const INTERVAL = { equip: 90e3, sell: 180e3, storage: 300e3, mail: 900e3, questWindow: 120e3, party: 60e3, codex: 600e3, talents: 120e3, skills: 60e3, materials: 120e3, forge: 180e3, bosses: 60e3, refine: 180e3, potions: 60e3 };
   const nextRun = (name) => Math.max(0, (lastRun[name] || 0) + INTERVAL[name] - Date.now());
   function upNext() {
     const out = []; const F = cfg.features; const now = Date.now();
@@ -1991,6 +2061,7 @@
     if (w.wantLeader) out.push({ eta: nextRun('party'), text: w.leadTo ? `${esc(w.low.name)} leads for 65% exp (level gap ${w.gap})` : 'Back to even exp split' });
     if (F.equip) out.push({ eta: nextRun('equip'), text: 'Equip best', routine: true });
     if (F.materials) out.push({ eta: nextRun('materials'), text: 'Sell materials', routine: true });
+    if (F.bosses && bossRooms) { const x = bossPlan(); if (x.collect.length || x.fight) out.push({ eta: nextRun('bosses'), text: x.collect.length ? `Collect ${x.collect.length} beaten boss${x.collect.length > 1 ? 'es' : ''}` : `Fight ${esc(bossRooms[x.fight.id].name)}` }); }
     if (F.forge && forgeOpen() && roomsLive) { const x = forgeStep(forgePlan()); if (x) out.push({ eta: nextRun('forge'), text: `Forge: ${esc(forgeText(x))}` }); }
     if (F.refine) { const x = nextRefine(); if (x) out.push({ eta: nextRun('refine'), text: `Refine ${esc(x.m.name)}'s ${esc(x.name)} to +${x.l + 1} for ${fmtN(x.z)} z` }); }
     if (F.sell) out.push({ eta: nextRun('sell'), text: 'Sell', routine: true });
@@ -2060,6 +2131,7 @@
     equip: '"Equip best" on every character every 90 s',
     sell: 'Sell surplus gear up to your auto-sell rarity every 3 min',
     materials: 'Turn on "sell materials on drop" and sell the pile in the bag; open Codex tiers, quests and refining keep what they need, locked items are never sold',
+    bosses: 'Fight each boss once when it is safe (under 8 min, no hit above 12% of the tank\'s HP), then collect the loot of beaten bosses every time they are off cooldown',
     forge: 'Craft missing set pieces, fuse spare pieces into better weapons, reroll weapon affixes until they carry 10%+ attack, dismantle what the Codex already has when fragments run short',
     refine: 'Refine worn set gear: everything to +4 (never fails), current-tier weapons to the safe limit, armor too when rich',
     potions: 'While someone heals and nobody has died lately, use a cheaper HP potion; back to automatic after a wipe or when rich. Fighters stop buying SP potions when potions eat over 40% of income',
@@ -2204,6 +2276,7 @@
     h += rowT('SP potions', (mem.spThrift || {}).on ? 'fighters do not buy them (too dear for the income)' : 'as set in the game');
     h += rowT('materials', inv ? 'sold as they drop; open Codex tiers and quests keep theirs' : 'kept in the bag (sell on drop is off)');
     const rp = refinePlan(c.mode), rn = rp[0];
+    { const bp = bossPlan(), won = Object.keys(party().vitoriasNosChefes || {}).length; h += rowT('bosses', !(party().abertos || []).includes('miniboss') ? '<span class="n-dim">locked in game</span>' : `${won} beaten · ${bp.fight ? 'next fight: ' + esc(bossRooms[bp.fight.id].name) + ' (~' + bp.fight.secs + ' s)' : 'no safe new boss at this strength'}${bp.next ? ' · next loot in ' + Math.ceil(bp.next / 60) + ' min' : ''}`); }
     { const fp = forgeOpen() && roomsLive ? forgePlan() : null, st = fp && forgeStep(fp); h += rowT('forge', fp ? `${st ? 'next: ' + esc(forgeText(st)) : fp.craft.length ? `saving for ${esc((data().items[fp.craft[0].id] || {}).name)} (${shards(fp.craft[0].weapon)}/${fp.craft[0].n})` : 'nothing to do'} · fragments ${shards(false)} armor, ${shards(true)} weapon` : '<span class="n-dim">Forge locked in game</span>'); }
     h += rowT('refine', !forgeOpen() ? '<span class="n-dim">Forge locked in game (Lv 25 and an NPC request)</span>' : rn ? `next: ${esc(rn.m.name)} ${esc(rn.name)} +${rn.l + 1} · ${fmtN(rn.z)} z, ${bagCount(rn.ore)}/${rn.n} ${rn.ore} · ${rp.length} left` : 'nothing left to refine');
     h += '<h4>Mercenary healer</h4>';
@@ -2372,7 +2445,7 @@
   }
   if (window.NVA && window.NVA.stop) window.NVA.stop(); // re-injection replaces the old instance
   window.NVA = {
-    state: S, phase, decideRoom, objectives, trackerLines, forecast, mapContext, talentPlan, mercWants, cash, refinePlan, forgePlan, forgeStep, potionWant, spWant, modeTarget, modeRec, trackMode, mapValue, estimate, materialKeep, data, partyWants, planSlots, skillsDiff, wantedRotation, codex: () => codexSnap, lastRun, config: cfg, memory: mem, log: logLines, tick, propsWith, version: VERSION,
+    state: S, phase, decideRoom, objectives, trackerLines, forecast, mapContext, talentPlan, mercWants, cash, refinePlan, bossPlan, setBossRooms: (x) => { bossRooms = x; }, partyDps, forgePlan, forgeStep, potionWant, spWant, modeTarget, modeRec, trackMode, mapValue, estimate, materialKeep, data, partyWants, planSlots, skillsDiff, wantedRotation, codex: () => codexSnap, lastRun, config: cfg, memory: mem, log: logLines, tick, propsWith, version: VERSION,
     stop() { timers.forEach(clearInterval); const el = document.getElementById('nva-panel'); if (el) el.remove(); },
   };
   boot();
