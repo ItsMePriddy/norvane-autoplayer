@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.11.0
+// @version      1.11.1
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.11.0';
+  const VERSION = '1.11.1';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -612,8 +612,8 @@
       const prevActive = p.activeId;
       // The combat window opens from the party window (any member, benched too).
       const gb = $('[data-guia=botao-grupo]'); click(gb && (gb.querySelector('button') || gb));
-      const pw = await waitFor(() => firstProps('onOpenRotacao'), 1500);
-      if (pw) pw.onOpenRotacao(m.id);
+      const pw = await waitFor(() => anyModalOpen() && firstProps('onOpenRotacao'), 2500); // the main screen has one too, without effect
+      if (pw) { await sleep(150); firstProps('onOpenRotacao').onOpenRotacao(m.id); }
       else { await closeModals(); await selectMember(m.id); const ab = firstProps('onAbrirRotacao'); if (ab) ab.onAbrirRotacao(); }
       let w = await waitFor(() => firstProps('onSetSupportSlot') || firstProps('onSetStep'), 1500);
       if (!w) { log('skills: combat window did not open'); await closeModals(); return; }
@@ -1161,9 +1161,10 @@
       if (want === undefined && !sp) continue;
       const prev = party().activeId; const spNow0 = spNow(m);
       const gb = $('[data-guia=botao-grupo]'); click(gb && (gb.querySelector('button') || gb));
-      const pw = await waitFor(() => firstProps('onOpenRotacao'), 1500);
-      if (pw) pw.onOpenRotacao(m.id);
-      const w = pw && await waitFor(() => firstProps('onAutoPotionChange', (p) => p.character && p.character.id === m.id), 1500);
+      // The main screen has an onOpenRotacao too, which does nothing here: wait for the Party window itself.
+      const pw = await waitFor(() => anyModalOpen() && firstProps('onOpenRotacao'), 2500);
+      if (pw) { await sleep(150); firstProps('onOpenRotacao').onOpenRotacao(m.id); }
+      const w = pw && await waitFor(() => firstProps('onAutoPotionChange', (p) => p.character && p.character.id === m.id), 2500);
       if (!w) { log('potions: combat window did not open'); await closeModals(); return; }
       if (w.aba && w.aba !== 'cacada' && w.onAbaChange) { w.onAbaChange('cacada'); await sleep(250); }
       firstProps('onAutoPotionChange', (p) => p.character && p.character.id === m.id).onAutoPotionChange({ ...(want !== undefined ? { hpPotionId: want } : {}), ...(sp ? { spThresholdPercent: sp.thr } : {}) }); await sleep(200);
