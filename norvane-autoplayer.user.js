@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.14.0
+// @version      1.15.0
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.14.0';
+  const VERSION = '1.15.0';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -700,9 +700,28 @@
     for (const m of p.members) { if (await selectMember(m.id)) { firstProps('onAutoEquip').onAutoEquip(); await sleep(120); } }
     if (prev) await selectMember(prev);
   }
+  // The game sorts drops by rarity: sell, dismantle, fusion pile or keep. Its default sells every common piece.
+  // The forge plan decides instead: pieces a damage weapon can still be fused with go to the pile, common ones
+  // are dismantled while fragments are wanted and sold when zeny is low. A choice the player made stays.
+  function setFates(h) {
+    if (!cfg.features.forge || !forgeOpen() || !roomsLive || !data() || !h.onDestino) return;
+    const F = forgePlan(), cur = (party().autoSell || {}).destinos || {}; mem.fate = mem.fate || {};
+    const want = { common: F.hold.common ? 'fusao' : cash().mode !== 'low' && F.demand ? 'desmontar' : 'vender', uncommon: F.hold.uncommon ? 'fusao' : 'desmontar' };
+    const text = { fusao: 'kept for fusion', desmontar: 'dismantled for fragments', vender: 'sold' };
+    for (const [r, v] of Object.entries(want)) {
+      if (cur[r] !== undefined && cur[r] !== mem.fate[r]) continue; // set by the player
+      if ((cur[r] || { common: 'vender', uncommon: 'desmontar' }[r]) === v) continue;
+      if (cur[r] === 'fusao' && Date.now() - ((mem.fateAt || {})[r] || 0) < 3600e3) continue; // the next weapon to fuse often follows soon
+      h.onDestino(r, v); mem.fate[r] = v; mem.fateAt = Object.assign({}, mem.fateAt, { [r]: Date.now() }); saveMem(); log(`forge: ${r} drops are now ${text[v]}`);
+    }
+  }
   async function taskSell() {
     if (!due('sell', 180000)) return;
-    const s = firstProps('onSellAteOTeto'); if (s) s.onSellAteOTeto();
+    const s = firstProps('onSellAteOTeto'); if (!s) return;
+    setFates(s);
+    // Fresh set pieces wait in the bag for their +4 before anyone wears them.
+    if (cfg.features.refine && data() && (party().equipmentInventory || []).length < 100) { const x = nextRefine(); if (x && freshPieces().some((e) => e.instanceId === x.id)) { lastRun.sell = Date.now() - 120000; return; } }
+    s.onSellAteOTeto();
   }
 
   // ---- economy ----
@@ -920,8 +939,68 @@
     const pct = (e.affixes || []).filter((a) => a.kind === PCT(c)).reduce((x, a) => x + a.value, 0);
     return ((c ? it.weaponMatk : it.weaponAtk) || 0) * (RARITY_MULT[e.rarity] || 1) * (1 + pct / 100);
   }
+  // Rare and epic fusions also take 1 / 3 champion items from any map of that family (decoded).
+  const CHAMP_ITEM = { room_poring: 'poring_doll', room_lunatic: 'leather_rabbit', room_fabre: 'acorn', room_hornet: 'morning_dew', room_picky: 'bill_of_birds', room_roda: 'singing_plant', room_wormtail: 'tree_root', room_campos_geffen: 'illusion_flower', room_esgoto: 'empty_test_tube', room_thiefbug: 'glass_bead', room_smokie: 'fur', room_poporing: 'orange_gooey_mushroom', room_marin: 'small_snow_flower', room_formigueiro: 'hard_skin', room_brinquedos: 'stuffed_doll', room_cripta_payon: 'immortal_heart', room_caverna_payon: 'nine_tails', room_steel: 'weird_part', room_mummy: 'osiris_doll', room_goblin: 'peaked_hat', room_campos_orcs: 'heroic_emblem', room_planicie_lobos: 'wolf_flute', room_masmorra_orcs: 'zenorc_s_fang', room_piramide_funda: 'ancient_lips', room_margem_rio: 'conch', room_ghoul: 'heart_of_mermaid', room_dustiness: 'baphomet_doll', room_dokebi: 'little_evil_horn', room_mjolnir: 'reptile_tongue', room_rideword: 'lantern', room_esfinge: 'scorpion_tail', room_requiem: 'evil_horn', room_campos_juno: 'mole_claw', room_metaling: 'monkey_wrench', room_harpy: 'bijofnil_feather', room_dragon: 'dragon_s_mane', room_novus: 'draco_s_egg', room_solider: 'ancient_tooth', room_butterfly: 'withered_flower', room_ilha_tartaruga: 'clam_shell', room_amatsu: 'flavored_alcohol', room_prisao_gh: 'ashes_of_darkness' };
+  const champItems = (fam) => Object.values(roomsLive || {}).reduce((a, r) => a + (r && r.setTematico && r.setTematico.familia === FAMILIES[fam] && CHAMP_ITEM[r.id] ? bagCount(CHAMP_ITEM[r.id]) : 0), 0);
+
+  // Gear Codex (decoded): every set asks for one piece per slot (any weapon of the line) in each rarity, in
+  // order. A piece gives +0.05/0.05/0.1/0.1/0.4% exp and loot. A finished tier adds 1% damage to the whole
+  // class line, for good; the Jellopy novice set does so for everyone. Tiers past the first cost zeny to open.
+  let codexSets = null;
+  function gearCodex() {
+    const D = data(), p = party(); if (!D) return [];
+    if (!codexSets) {
+      const by = {};
+      for (const it of Object.values(D.items)) {
+        const x = setOf(it.id); if (!x || x.fam < 0) continue;
+        const line = x.fam === 0 && x.line !== 'novice' ? '__armas__' : x.line, slot = it.slot === 'weapon' ? 'weapon:' + x.line : it.slot;
+        const g = by[x.fam + line] = by[x.fam + line] || { id: FAMILIES[x.fam] + ':' + line, fam: x.fam, line, lv: 1, slots: {} };
+        (g.slots[slot] = g.slots[slot] || []).push(it.id); g.lv = Math.max(g.lv, it.requiredLevel || 1);
+      }
+      codexSets = Object.values(by);
+    }
+    const lines = new Set(p.members.map(lineOf).concat('novice', '__armas__')), ent = p.codexEntregas || {}, paid = p.codexDegrausPagos || {};
+    const dealers = fieldMembers().filter(isDealer), out = [];
+    for (const g of codexSets) {
+      if (!lines.has(g.line)) continue; // the game does not list sets of classes you do not have
+      const missing = (r) => Object.entries(g.slots).filter(([, ids]) => !ids.some((id) => ent[id + '#' + RARITIES[r]])).map(([slot, ids]) => ({ slot, ids }));
+      let r = 0; while (r < 5 && !missing(r).length) r++;
+      if (r > 4) continue;
+      const k = g.lv <= 30 ? 2 : g.lv <= 50 ? 3 : g.lv <= 70 ? 4 : 5, price = 30000 * k * k * r;
+      const isPaid = (id) => !!paid[`set:${id}#${r + 1}`];
+      const open = !r || isPaid(g.id) || (g.line === '__armas__' && codexSets.some((q) => q.fam === g.fam && q.line !== 'novice' && isPaid(q.id)));
+      out.push(Object.assign({}, g, { r, rarity: RARITIES[r], need: missing(r), price, open, dmg: g.line === 'novice' ? 1 : g.line === '__armas__' ? 0 : dealers.filter((m) => lineOf(m) === g.line).length / Math.max(1, dealers.length) }));
+    }
+    return out;
+  }
+  // The bag piece each missing slot would take: least refined, no padlock, no cards (they would be lost).
+  function codexPicks(sets, keep = gearKept()) {
+    const out = [], used = new Set();
+    for (const g of sets) for (const q of g.need) {
+      const e = (party().equipmentInventory || []).filter((x) => q.ids.includes(x.itemId) && x.rarity === g.rarity && !x.locked && !(x.cards || []).length && !used.has(x.instanceId)).sort((a, b) => keep.has(a.instanceId) - keep.has(b.instanceId) || (a.refineLevel || 0) - (b.refineLevel || 0))[0];
+      if (e) { used.add(e.instanceId); out.push({ e, g, slot: q.slot }); }
+    }
+    return out;
+  }
+  const gearRank = (e) => { const x = setOf(e.itemId); return x.fam * 10 + RARITIES.indexOf(e.rarity); };
+  // Bag pieces somebody would still wear: the best one per member and slot that beats what is worn. Rare and
+  // better also counts for members up to 15 levels short. Every other copy is spare.
+  function gearKept() {
+    const D = data(), keep = new Set(), bag = (party().equipmentInventory || []).filter((e) => setOf(e.itemId) && D.items[e.itemId]);
+    for (const m of party().members) for (const late of [false, true]) {
+      const best = {};
+      for (const e of bag) {
+        const x = setOf(e.itemId), it = D.items[e.itemId], slot = it.slot || x.slot; if (x.line !== lineOf(m)) continue;
+        const short = (it.requiredLevel || 1) - m.level; if (late ? short <= 0 || short > 15 || RARITIES.indexOf(e.rarity) < 2 : short > 0) continue;
+        const w = wornIn(m, slot); if (w && setOf(w.itemId) && gearRank(w) >= gearRank(e)) continue;
+        const b = best[slot], v = gearRank(e) * 100 + (e.refineLevel || 0); if (!b || v > b.v) best[slot] = { v, id: e.instanceId };
+      }
+      for (const b of Object.values(best)) keep.add(b.id);
+    }
+    return keep;
+  }
   function forgePlan() {
-    const D = data(); const out = { craft: [], fuse: null, max: null, reroll: null, scrap: [] }; if (!D) return out;
+    const D = data(); const out = { craft: [], codex: [], fuse: null, max: null, choose: null, reroll: null, convert: null, scrap: [], hold: {}, demand: false }; if (!D) return out;
     const p = party(), top = mapContext().topFam, z = p.zeny, c = cash(), floor = c.mode === 'low' ? 2 * c.line : c.line;
     const refused = (k) => ((mem.forgeNo || {})[k] || 0) > Date.now();
     const all = p.equipmentInventory.concat(...p.members.map((m) => m.equipmentInventory || []));
@@ -946,25 +1025,39 @@
       for (const slot of SET_SLOTS.filter((q) => q !== 'weapon')) {
         const id = pieceId(fam, line, slot), w = setOf((wornIn(m, slot) || {}).itemId);
         if (!fits(id, m) || refused(id) || ((mem.forgeMade || {})[m.id + ':' + id] || 0) > Date.now() - 3 * 86400e3 || (w && !eluFree) || (w && w.fam >= fam) || p.equipmentInventory.concat(m.equipmentInventory || []).some((e) => e.itemId === id)) continue;
-        out.craft.push({ id, m, weapon: false, n: CRAFT_ARMOR[fam], score: 1 + (isDealer(m) ? 1 : 0) });
+        out.craft.push({ id, m, weapon: false, n: CRAFT_ARMOR[fam], score: 1 + (isDealer(m) ? 1 : 0), val: (w ? 0.15 : 0.5) * (isDealer(m) ? 1.3 : 1) / CRAFT_ARMOR[fam] });
       }
     }
     out.craft.sort((a, b) => b.score - a.score);
-    // 2. Spare pieces: not locked by the player, and nobody in the party could still use them.
+    // Gear Codex: craft the common pieces a set still lacks, most value per fragment first.
+    const kept = gearKept(), sets = gearCodex(), wanted = new Set(codexPicks(sets, kept).map((q) => q.e.instanceId));
+    for (const g of sets) {
+      if (g.r !== 0 || g.fam > top) continue; // the forge only makes common pieces for a set that is not finished
+      const own = (ids) => p.equipmentInventory.some((e) => ids.includes(e.itemId) && e.rarity === 'common');
+      const todo = g.need.filter((q) => !own(q.ids)).map((q) => ({ id: q.ids[0], weapon: q.slot.startsWith('weapon') })).map((q) => ({ ...q, n: (q.weapon ? CRAFT_WEAPON : CRAFT_ARMOR)[g.fam], set: g.id }));
+      const cost = todo.reduce((a, q) => a + q.n * (q.weapon ? 10 : 1), 0); if (!cost) continue;
+      const val = (g.dmg + (g.line === '__armas__' ? 0.5 : 1)) / cost * (g.fam === top ? 0.5 : 1); // current sets still drop by themselves
+      for (const q of todo) if (craftable(g.fam, setOf(q.id).line) && !refused(q.id)) out.codex.push({ ...q, val, last: g.need.length === 1 && g.dmg > 0 }); // last: this piece brings the 1% damage
+    }
+    out.codex.sort((a, b) => b.val - a.val);
+    // 2. Spare pieces: not locked by the player, not for the Codex, and nobody could still wear them.
     const mine = (e) => e.locked && (mem.refined || {})[e.instanceId];
-    const rank = (e) => { const x = setOf(e.itemId); return x.fam * 10 + RARITIES.indexOf(e.rarity); };
-    const needed = (e) => { const x = setOf(e.itemId); return p.members.some((m) => { if (lineOf(m) !== x.line || !fits(e.itemId, m)) return false; const slot = D.items[e.itemId].slot || x.slot; const w = wornIn(m, slot); return !w || !setOf(w.itemId) || rank(w) < rank(e); }); };
-    const spare = p.equipmentInventory.filter((e) => setOf(e.itemId) && setOf(e.itemId).fam >= 0 && (!e.locked || mine(e)) && now() - (bagSince.get(e.instanceId) || now()) > 3 * 60000 && !needed(e));
-    // 3. Fuse: damage weapons first, then other weapons; armor only when rich.
-    const targets = field.flatMap((m) => Object.keys(m.equipped || {}).map((slot) => ({ m, slot, e: wornIn(m, slot) }))).filter((x) => x.e && setOf(x.e.itemId) && setOf(x.e.itemId).fam >= Math.max(1, top - 1) && FUSE_POINTS[x.e.rarity] && !refused('fuse' + x.e.instanceId));
+    const spare = p.equipmentInventory.filter((e) => setOf(e.itemId) && setOf(e.itemId).fam >= 0 && (!e.locked || mine(e)) && !wanted.has(e.instanceId) && now() - (bagSince.get(e.instanceId) || now()) > 3 * 60000 && !kept.has(e.instanceId));
+    // 3. Fuse: damage weapons first, then other weapons; armor only when rich. A weapon about to be replaced is left alone.
+    const targets = field.flatMap((m) => Object.keys(m.equipped || {}).map((slot) => ({ m, slot, e: wornIn(m, slot) }))).filter((x) => x.e && setOf(x.e.itemId) && setOf(x.e.itemId).fam >= Math.max(1, top - 1) && FUSE_POINTS[x.e.rarity] && !refused('fuse' + x.e.instanceId)
+      && !(x.slot === 'weapon' && out.craft.some((q) => q.weapon && q.m.id === x.m.id)));
     for (const x of targets) x.score = (x.slot === 'weapon' ? (isDealer(x.m) ? 10 : 4) : c.mode === 'rich' ? 1 : 0) - RARITIES.indexOf(x.e.rarity) * 0.5;
+    const held = new Set();
     for (const x of targets.filter((q) => q.score > 0).sort((a, b) => b.score - a.score)) {
       const fam = setOf(x.e.itemId).fam, step = RARITIES.indexOf(x.e.rarity) + 1, price = Math.max(2000, (D.items[x.e.itemId].requiredLevel || 1) ** 2 * 40) * step;
-      if (z - price < floor) continue;
       const pts = (e) => FUSE_POINTS[e.rarity][e.itemId === x.e.itemId ? 0 : 1];
       const use = []; let sum = 0;
-      for (const e of spare.filter((q) => !(q.cards || []).length && q.rarity === x.e.rarity && setOf(q.itemId).fam === fam).sort((a, b) => pts(b) - pts(a) || (a.refineLevel || 0) - (b.refineLevel || 0))) { if (sum >= 100) break; use.push(e); sum += pts(e); }
-      if (sum >= 100) { out.fuse = { m: x.m, e: x.e, use, price, to: RARITIES[step] }; break; }
+      for (const e of spare.filter((q) => !held.has(q.instanceId) && !(q.cards || []).length && q.rarity === x.e.rarity && setOf(q.itemId).fam === fam).sort((a, b) => pts(b) - pts(a) || (a.refineLevel || 0) - (b.refineLevel || 0))) { if (sum >= 100) break; use.push(e); sum += pts(e); }
+      const item = { rare: 1, epic: 3 }[x.e.rarity] || 0;
+      if (!out.fuse && sum >= 100 && z - price >= floor && (!item || champItems(fam) >= item)) { out.fuse = { m: x.m, e: x.e, use, price, to: RARITIES[step] }; for (const e of use) held.add(e.instanceId); continue; }
+      if (x.score < 5) continue; // only damage weapons reserve pieces for later
+      for (const e of use) held.add(e.instanceId);
+      if (sum < 100) out.hold[x.e.rarity] = 1;
     }
     // MVP coins: 6 raise an affix to its maximum (attack: 20%). Only on weapons that stay for 10 more levels.
     if (bagCount('mvp_coin') >= 6) for (const m of field.filter(isDealer)) {
@@ -975,26 +1068,49 @@
     }
     // 4. Affixes: every damage weapon should carry 10%+ attack. Shards for a weapon still to craft come first.
     const wantW = out.craft.filter((x) => x.weapon).reduce((a, x) => a + x.n, 0);
-    if (!(p.bancada || {}).escolha) for (const m of field.filter(isDealer).sort((a, b) => b.level - a.level)) {
+    const pend = (p.bancada || {}).escolha;
+    if (pend) { // offers left open (a reload in between) block every further reroll
+      const m = p.members.find((q) => (q.equipmentInventory || []).some((e) => e.instanceId === pend.instanceId)), e = m && m.equipmentInventory.find((q) => q.instanceId === pend.instanceId);
+      if (!pendSince || pendSince.id !== pend.instanceId) pendSince = { id: pend.instanceId, t: now() };
+      if (e && e.affixes[pend.indice] && now() - pendSince.t > 10 * 60000) out.choose = { m, e, i: pend.indice, opcoes: pend.opcoes };
+    } else pendSince = null;
+    if (!pend) for (const m of field.filter(isDealer).sort((a, b) => b.level - a.level)) {
       const e = wornIn(m, 'weapon'), x = e && setOf(e.itemId); if (!x || x.fam < Math.max(1, top - 1) || !(e.affixes || []).length) continue;
       const kind = PCT(isCaster(m)); let i = e.affixes.findIndex((a) => a.kind === kind);
-      if (i >= 0 && e.affixes[i].value >= 10) continue;
+      if (i >= 0 && e.affixes[i].value >= (x.fam >= top && c.mode !== 'low' ? 14 : 10)) continue; // offers run 5-20
       if (i < 0) i = e.affixes.map((a, k) => [affixScore(m, a), k]).sort((a, b) => a[0] - b[0])[0][1];
       const n = REROLL_COST[e.rarity], price = Math.max(1000, (D.items[e.itemId].requiredLevel || 1) ** 2 * 10);
       if (shards(true) - wantW >= n && z - price >= floor) { out.reroll = { m, e, i, n, price }; break; }
     }
-    // 5. Dismantle low rarities only while a craft lacks armor shards, and only what the gear Codex already has.
-    const lack = out.craft.some((x) => !x.weapon && shards(false) < x.n);
-    if (lack) out.scrap = spare.filter((e) => ['common', 'uncommon', 'rare'].includes(e.rarity) && (p.codexEntregas || {})[e.itemId + '#' + e.rarity] && !(out.fuse && out.fuse.use.includes(e)));
+    // 5. Fragments: 15 armor = 1 weapon, 1 weapon = 10 armor. A damage dealer's next weapon comes first.
+    const first = out.craft.find((x) => x.weapon && isDealer(x.m)), lackW = first ? first.n - shards(true) : 0;
+    const armor = out.craft.concat(out.codex).filter((x) => !x.weapon).sort((a, b) => b.val - a.val)[0] || null;
+    out.armor = lackW > 0 ? null : armor; // armor fragments are saved up while that weapon is short
+    // Kept back: weapons to craft, the next family within 3 levels, two rerolls.
+    const soon = field.filter(isDealer).reduce((a, m) => { const e = wornIn(m, 'weapon'), x = e && setOf(e.itemId), fam = x ? x.fam + 1 : 0, it = x && D.items[pieceId(fam, x.line, 'weapon')]; return a + (it && !out.craft.some((q) => q.weapon && q.m.id === m.id) && (it.requiredLevel || 1) <= m.level + 3 && (it.requiredLevel || 1) > m.level ? CRAFT_WEAPON[fam] : 0); }, 0);
+    out.spareW = shards(true) - wantW - soon - 8;
+    out.codexW = out.codex.find((x) => x.weapon && x.last && shards(true) - wantW >= x.n) || out.codex.find((x) => x.weapon && out.spareW >= x.n) || null;
+    if (lackW > 0 && shards(false) >= 15 * lackW) out.convert = { n: lackW, toWeapon: true };
+    else if (lackW <= 0 && armor && !out.codex.some((x) => x.weapon) && shards(false) < armor.n) { const n = Math.min(out.spareW, Math.ceil((armor.n - shards(false)) / 10)); if (n > 0) out.convert = { n, toWeapon: false }; }
+    // 6. Dismantle what is left over while fragments are wanted. Epics only two families behind, legendaries never.
+    out.demand = !!armor || lackW > 0 || out.codex.length > 0;
+    const old = spare.filter((e) => !held.has(e.instanceId) && (RARITIES.indexOf(e.rarity) <= 2 || (e.rarity === 'epic' && setOf(e.itemId).fam < top - 1)));
+    if (out.demand && (old.length >= 5 || (armor && shards(false) < armor.n))) out.scrap = old;
     return out;
   }
+  let pendSince = null;
   const now = () => Date.now();
   const affixScore = (m, a) => (a.kind === PCT(isCaster(m)) ? a.value : a.kind === 'stat' ? a.value * (({ ranger: { dex: 1.5, agi: 1 }, arcane: { int: 1.5, dex: 1 }, merchant: { str: 1.5, dex: 1, agi: 1 } }[lineOf(m)] || { str: 1, agi: 1, dex: 1 })[a.stat] || 0.2) : a.kind === 'exp_percent' ? a.value * 0.7 : 0);
   const forgeStep = (F) => {
-    const c = F.craft.find((x) => shards(x.weapon) >= x.n); if (c) return ['craft', c];
-    if (F.fuse) return ['fuse', F.fuse]; if (F.max) return ['max', F.max]; if (F.reroll) return ['reroll', F.reroll]; if (F.scrap.length) return ['scrap', F.scrap]; return null;
+    const c = F.craft.find((x) => x.weapon && shards(true) >= x.n); if (c) return ['craft', c];
+    if (F.fuse) return ['fuse', F.fuse]; if (F.max) return ['max', F.max]; if (F.choose) return ['choose', F.choose]; if (F.reroll) return ['reroll', F.reroll];
+    if (F.convert && F.convert.toWeapon) return ['convert', F.convert];
+    if (F.armor && shards(false) >= F.armor.n) return ['craft', F.armor]; if (F.codexW) return ['craft', F.codexW];
+    if (F.scrap.length) return ['scrap', F.scrap]; if (F.convert) return ['convert', F.convert]; return null;
   };
-  const forgeText = ([w, x]) => { const n = (id) => (data().items[id] || {}).name || id; return w === 'craft' ? `craft ${n(x.id)} for ${x.m.name}` : w === 'fuse' ? `fuse ${x.m.name}'s ${n(x.e.itemId)} to ${x.to}` : w === 'max' ? `raise ${x.m.name}'s weapon attack to +20% (6 MVP coins)` : w === 'reroll' ? `reroll an affix on ${x.m.name}'s weapon` : `dismantle ${x.length} spare pieces`; };
+  const forWhom = (x) => (x.m ? 'for ' + x.m.name : 'for the gear Codex');
+  const scrapYield = (l) => l.reduce((a, e) => { a[(data().items[e.itemId] || {}).slot === 'weapon' ? 1 : 0] += SHARDS[e.rarity]; return a; }, [0, 0]);
+  const forgeText = ([w, x]) => { const n = (id) => (data().items[id] || {}).name || id; return w === 'craft' ? `craft ${n(x.id)} ${forWhom(x)}` : w === 'fuse' ? `fuse ${x.m.name}'s ${n(x.e.itemId)} to ${x.to}` : w === 'max' ? `raise ${x.m.name}'s weapon attack to +20% (6 MVP coins)` : w === 'choose' ? `settle the open affix offers on ${x.m.name}'s gear` : w === 'reroll' ? `reroll an affix on ${x.m.name}'s weapon` : w === 'convert' ? (x.toWeapon ? `turn ${15 * x.n} armor fragments into ${x.n} weapon fragments` : `turn ${x.n} weapon fragments into ${10 * x.n} armor fragments`) : `dismantle ${x.length} spare pieces`; };
   async function forgeTab(i, handler) { // refine, affixes, fuse, craft, dismantle
     const t = $$('.modal-forja .visual-abas .visual-aba')[i]; if (!t) return null;
     if (t.getAttribute('aria-selected') !== 'true') t.click();
@@ -1008,13 +1124,13 @@
     if (!await waitFor(() => $('.modal-forja .visual-abas'), 1500)) { log('forge: the window did not open'); await closeModals(); return; }
     const no = (k) => { mem.forgeNo = mem.forgeNo || {}; mem.forgeNo[k] = Date.now() + 3600e3; saveMem(); };
     const nameOf = (id) => (data().items[id] || {}).name || id;
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 20; i++) {
       const st = forgeStep(forgePlan()); if (!st) break; const [what, x] = st; const z0 = party().zeny;
       if (what === 'craft') {
         const h = await forgeTab(3, 'onFabricar'); if (!h) break;
         const ok = h.onFabricar(x.id, 'common'); await sleep(200);
-        if (ok) { mem.forgeMade = mem.forgeMade || {}; mem.forgeMade[x.m.id + ':' + x.id] = Date.now(); saveMem(); }
-        if (!ok) { no(x.id); log(`forge: ${nameOf(x.id)} refused`); } else log(`forge: crafted ${nameOf(x.id)} for ${x.m.name} (${x.n} ${x.weapon ? 'weapon' : 'armor'} fragments)`);
+        if (ok && x.m) { mem.forgeMade = mem.forgeMade || {}; mem.forgeMade[x.m.id + ':' + x.id] = Date.now(); saveMem(); }
+        if (!ok) { no(x.id); log(`forge: ${nameOf(x.id)} refused`); } else log(`forge: crafted ${nameOf(x.id)} ${forWhom(x)} (${x.n} ${x.weapon ? 'weapon' : 'armor'} fragments)`);
       } else if (what === 'fuse') {
         const h = await forgeTab(2, 'onFundir'); if (!h) break;
         for (const e of x.use) if (e.locked) { h.onTravar(e.instanceId); await sleep(60); } // only pieces this script locked by refining
@@ -1025,6 +1141,17 @@
         const old = x.e.affixes[x.i].value; h.onMaximizar(x.e.instanceId, x.i); await sleep(200);
         const v = ((wornIn(party().members.find((m) => m.id === x.m.id), 'weapon') || {}).affixes || [])[x.i];
         if (!v || v.value <= old) { no('max' + x.e.instanceId); log('forge: raising an affix with MVP coins was refused'); } else log(`forge: ${x.m.name}'s weapon attack +${old}% -> +${v.value}% for 6 MVP coins`);
+      } else if (what === 'convert') {
+        const h = await forgeTab(4, 'onConverter'); if (!h) break;
+        const w0 = shards(true); h.onConverter(x.n, x.toWeapon ? 'pra_arma' : 'pra_armadura'); await sleep(200);
+        if (shards(true) === w0) { log('forge: converting fragments was refused'); break; }
+        log(`forge: ${x.toWeapon ? `${15 * x.n} armor fragments -> ${x.n} weapon` : `${x.n} weapon fragments -> ${10 * x.n} armor`}`);
+      } else if (what === 'choose') {
+        const h = await forgeTab(1, 'onTrocar'); if (!h) break;
+        const best = x.opcoes.map((a, k) => [affixScore(x.m, a), k]).sort((a, b) => b[0] - a[0])[0];
+        (firstProps('onEscolher', (p) => typeof p.onTrocar === 'function') || h).onEscolher(best && best[0] > affixScore(x.m, x.e.affixes[x.i]) ? best[1] : null); await sleep(200);
+        if ((party().bancada || {}).escolha) break;
+        log(`forge: settled open affix offers on ${x.m.name}'s gear`);
       } else if (what === 'reroll') {
         const h = await forgeTab(1, 'onTrocar'); if (!h) break;
         const old = x.e.affixes[x.i], oldS = affixScore(x.m, old);
@@ -1039,7 +1166,8 @@
         const h = await forgeTab(4, 'onDesmontar'); if (!h) break;
         for (const e of x) if (e.locked) { h.onTravar(e.instanceId); await sleep(60); }
         h.onDesmontar(x.map((e) => e.instanceId)); await sleep(200);
-        log(`forge: dismantled ${x.length} spare pieces for ${x.reduce((a, e) => a + SHARDS[e.rarity], 0)} fragments`);
+        const [fa, fw] = scrapYield(x); log(`forge: dismantled ${x.length} spare pieces for ${fa} armor and ${fw} weapon fragments`);
+        if ((party().equipmentInventory || []).some((e) => e.instanceId === x[0].instanceId)) break; // refused: do not loop
       }
       spent += Math.max(0, z0 - party().zeny);
     }
@@ -1795,23 +1923,25 @@
       }
       else { log(`codex: ${roomName(c.room)} tier ${c.u} refused`); break; }
     }
-    // 3. Equipment Codex: the first copy of each piece+rarity adds exp% and loot%. Hand in only pieces
-    //    that are spare: a duplicate is in the bag, the set family is outdated, or no one uses that class line.
-    const ctx = mapContext();
-    const lines = new Set(ctx.field.map(lineOf).concat(cfg.plan.map((x) => LINE_OF[x.first])));
-    const bag = (party().equipmentInventory || []).slice();
+    // 3. Gear Codex: one piece per slot of the open tier, once nobody would wear it any more.
     const now = Date.now(); let pieces = 0;
-    for (const e of bag) if (!pieceSeen.has(e.instanceId)) pieceSeen.set(e.instanceId, now);
-    for (const e of bag) {
-      const ent = party().codexEntregas || {};
-      const mm = /^set_([a-z]+)_([a-z]+)_/.exec(e.itemId || '');
-      if (!mm || e.locked || ent[e.itemId + '#' + e.rarity] || now - pieceSeen.get(e.instanceId) < 5 * 60000) continue;
-      const dup = bag.some((o) => o !== e && o.itemId === e.itemId);
-      const old = FAMILIES.indexOf(mm[1]) < ctx.topFam;
-      if (!(dup || old || !lines.has(mm[2]))) continue;
-      if (cp().onEntregarPeca(e.instanceId) !== false && !(party().equipmentInventory || []).some((o) => o.instanceId === e.instanceId)) pieces++;
+    for (const e of party().equipmentInventory || []) if (!pieceSeen.has(e.instanceId)) pieceSeen.set(e.instanceId, now);
+    const giveGear = () => {
+      const kept = gearKept();
+      for (const { e } of codexPicks(gearCodex().filter((g) => g.open), kept)) {
+        if (now - (pieceSeen.get(e.instanceId) || now) < 5 * 60000 || kept.has(e.instanceId)) continue;
+        if (cp().onEntregarPeca(e.instanceId) !== false && !(party().equipmentInventory || []).some((o) => o.instanceId === e.instanceId)) pieces++;
+      }
+    };
+    giveGear(); await sleep(100);
+    // A paid tier pays off when half of it is ready: 1% damage for the class line plus its exp and loot.
+    const kept = gearKept(), closed = gearCodex().filter((g) => !g.open).map((g) => ({ g, have: codexPicks([g], kept).filter((q) => !kept.has(q.e.instanceId)).length })).filter((q) => q.have >= q.g.need.length / 2).sort((a, b) => (1 + b.g.dmg) / b.g.price - (1 + a.g.dmg) / a.g.price)[0];
+    const purse = cash();
+    if (closed && cp().onAbrirConjunto && purse.mode === 'rich' && purse.net !== null && closed.g.price <= cfg.codexMaxHours * purse.net && party().zeny - closed.g.price >= Math.max(cfg.zenyReserve, 2 * purse.line)) {
+      const { g } = closed, z0 = party().zeny; cp().onAbrirConjunto(g.id, g.r + 1, g.lv); await sleep(150);
+      if (party().zeny < z0) { spent += g.price; log(`codex: opened the ${g.id.replace(':', ' ')} set, ${g.rarity} tier, for ${fmtN(g.price)} zeny`); giveGear(); }
     }
-    if (pieces) log(`codex: handed in ${pieces} gear piece${pieces > 1 ? 's' : ''} (equipment Codex)`);
+    if (pieces) log(`codex: handed in ${pieces} gear piece${pieces > 1 ? 's' : ''} (gear Codex)`);
     codexSnap = { t: Date.now(), tiersDone, tiersTotal: rooms.length * 5, expPct, next: cands[0] || null, pending: pendingCodex };
     await closeModals();
   }
@@ -2504,7 +2634,7 @@
     bosses: 'Fight each boss once when it is safe (under 8 min, no hit above 12% of the tank\'s HP), then collect the loot of beaten bosses every time they are off cooldown',
     cards: 'Socket cards that help the wearer into current gear, paste one of each other card in the album, recycle spares for 10-30k zeny each',
     treasure: 'Run Treasure Maps (about 5 min each) when the Forge needs armor fragments, a daily asks for one, or 45 of the 50 slots are full; maps with two chests first',
-    forge: 'Craft missing set pieces, fuse spare pieces into better weapons, reroll weapon affixes until they carry 10%+ attack, dismantle what the Codex already has when fragments run short',
+    forge: 'Craft missing set pieces and gear Codex sets, fuse spare pieces into better weapons, reroll weapon affixes until they carry 14%+ attack, convert fragments, and choose per rarity whether drops are sold, dismantled or kept for fusion',
     refine: 'Refine worn set gear: everything to +4 (never fails), current-tier weapons to the safe limit, armor too when rich',
     potions: 'While someone heals and nobody has died lately, use a cheaper HP potion; back to automatic after a wipe or when rich. Fighters stop buying SP potions when potions eat over 40% of income',
     cash: 'Zeny short: hunt the best-paying map instead of exp or gear, until zeny is twice the line',
@@ -2653,7 +2783,8 @@
     { const cp = cardPlan(), n = fieldMembers().reduce((a, m) => a + Object.keys(m.equipped || {}).reduce((x, s) => x + ((wornIn(m, s) || {}).cards || []).length, 0), 0); h += rowT('cards', `${n} socketed · ${Object.keys((party().albumDeCartas || {}).coladas || {}).length} in the album${cp.socket.length + cp.album.length + cp.recycle.length ? ` · next: ${cp.socket.length} to socket, ${cp.album.length} to paste, ${cp.recycle.length} kinds to recycle` : ''}`); }
     { const n = bestiaryDue().reduce((a, x) => a + x.n, 0), b = roomsLive ? bestiaryPick(mapContext().rows, mapContext().lvAvg) : null; h += rowT('bestiary', `${n ? `<b>${n} ready to collect</b>` : 'all reached milestones collected'}${b ? ` · next trip: ${esc(roomName(b.room))}, ${esc(b.why.replace('bestiary: ', ''))}` : ' · no trip worth it now'}`); }
     { const t = treasurePlan(); h += rowT('treasure', `${t.have} of 50 maps held${t.run ? ' · next run: ' + esc(t.why) : ''}`); }
-    { const fp = forgeOpen() && roomsLive ? forgePlan() : null, st = fp && forgeStep(fp); h += rowT('forge', fp ? `${st ? 'next: ' + esc(forgeText(st)) : fp.craft.length ? `saving for ${esc((data().items[fp.craft[0].id] || {}).name)} (${shards(fp.craft[0].weapon)}/${fp.craft[0].n})` : 'nothing to do'} · fragments ${shards(false)} armor, ${shards(true)} weapon` : '<span class="n-dim">Forge locked in game</span>'); }
+    { const fp = forgeOpen() && roomsLive ? forgePlan() : null, st = fp && forgeStep(fp); h += rowT('forge', fp ? `${st ? 'next: ' + esc(forgeText(st)) : (fp.craft.find((x) => x.weapon) || fp.armor) ? ((x) => `saving for ${esc((data().items[x.id] || {}).name)} ${esc(forWhom(x))} (${shards(x.weapon)}/${x.n})`)(fp.craft.find((x) => x.weapon) || fp.armor) : 'nothing to do'} · fragments ${shards(false)} armor, ${shards(true)} weapon` : '<span class="n-dim">Forge locked in game</span>'); }
+    if (data() && roomsLive) { const g = gearCodex(), a = g.filter((x) => x.r === 0 && x.fam <= mapContext().topFam).sort((x, y) => x.need.length - y.need.length)[0], tot = Object.keys(p.codexEntregas || {}).filter((k) => /#/.test(k)).length; h += rowT('gear Codex', `${tot} pieces handed in${a ? ` · closest set: ${esc(title(a.id.replace(':__armas__', ' weapons').replace(':', ' ')))} common, ${a.need.length} missing` : ''}`); }
     h += rowT('refine', !forgeOpen() ? '<span class="n-dim">Forge locked in game (Lv 25 and an NPC request)</span>' : rn ? `next: ${esc(rn.m.name)} ${esc(rn.name)} +${rn.l + 1} · ${fmtN(rn.z)} z, ${bagCount(rn.ore)}/${rn.n} ${rn.ore} · ${rp.length} left` : 'nothing left to refine');
     h += '<h4>Mercenary healer</h4>';
     h += rowT('time', mc.left > 0 ? `<b>${fmtDur(mc.left * 1000)}</b> hunting time left` : 'not hired');
@@ -2821,7 +2952,7 @@
   }
   if (window.NVA && window.NVA.stop) window.NVA.stop(); // re-injection replaces the old instance
   window.NVA = {
-    state: S, phase, decideRoom, objectives, trackerLines, forecast, mapContext, talentPlan, mercWants, cash, refinePlan, bossPlan, setBossRooms: (x) => { bossRooms = x; }, partyDps, treasurePlan, bestiaryDue, bestiaryPick, modeHabit, modeScores, modeLine, dailyPick, cardPlan, cardValue, forgePlan, forgeStep, potionWant, spWant, modeTarget, modeRec, trackMode, mapValue, estimate, materialKeep, data, partyWants, planSlots, skillsDiff, wantedRotation, codex: () => codexSnap, lastRun, config: cfg, memory: mem, log: logLines, tick, propsWith, version: VERSION,
+    state: S, phase, decideRoom, objectives, trackerLines, forecast, mapContext, talentPlan, mercWants, cash, refinePlan, bossPlan, setBossRooms: (x) => { bossRooms = x; }, partyDps, treasurePlan, bestiaryDue, bestiaryPick, modeHabit, modeScores, modeLine, dailyPick, cardPlan, cardValue, forgePlan, forgeStep, forgeText, gearCodex, codexPicks, potionWant, spWant, modeTarget, modeRec, trackMode, mapValue, estimate, materialKeep, data, partyWants, planSlots, skillsDiff, wantedRotation, codex: () => codexSnap, lastRun, config: cfg, memory: mem, log: logLines, tick, propsWith, version: VERSION,
     stop() { timers.forEach(clearInterval); const el = document.getElementById('nva-panel'); if (el) el.remove(); },
   };
   boot();

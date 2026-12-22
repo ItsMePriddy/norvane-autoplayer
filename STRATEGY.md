@@ -225,7 +225,9 @@ Line = (highest level)² × 25 (setting): 10k at Lv 20, 40k at Lv 40, 90k at Lv 
 * **Elunium:** 250 stay in the bag for the next gear tier; only what is above that goes into armor past +4.
 
 * **Hunting mode (v1.14.0):** Auto tries Spread, Together and Puller on each map, 4 min at a time, up to two rounds each; a mode far behind stops after 90 s. Score = kills/h minus potion cost as a share of income, weighted by the cash mode (rich 0.25, ok 0.5, low 1). Each death per hour costs 2%. The chosen mode stays measured; another one must be 5% better, and a choice stands for 10 min. A wipe drops the mode on that map; Together is the fallback. A new party, 15% more power or 2 days start it again. Potion cost comes from the game's own counter.
-* **Forge (v1.7.0):** craft always works. Order: a clearly better weapon (from 3-50 weapon fragments), missing set pieces (10-240 armor fragments), fusing spare pieces into damage weapons, then affix rerolls until a damage weapon carries 10%+ attack (3 offers, 35% each to be attack %, 5-20). Dismantling only when armor fragments run short, and only what the gear Codex already has. Never epics, cards, or anything you locked.
+* **Forge (v1.15.0):** order: a clearly better weapon; fuse damage weapons (common to uncommon = +15% weapon attack, then +17%, +19%; 100 points of spare pieces); 6 MVP coins on a lasting weapon; reroll until a damage weapon carries 14%+ attack (10% when zeny is low); then armor fragments go where one fragment gives most: missing worn pieces or gear Codex sets.
+* **Gear Codex (v1.15.0):** each set wants one piece per slot and rarity. A piece gives 0.05-0.4% exp and loot, a finished tier 1% damage for the whole class line, for good (Jellopy novice: everyone). A common Jellopy set costs about 90 armor + 3 weapon fragments, Field 180 + 5, Hollow 360 + 10. The forge can only make common pieces for an unfinished set; higher tiers come from drops and cost zeny to open (paid only when cash is rich and half the pieces are ready).
+* **Salvaging (v1.15.0):** common 1, uncommon 2, rare 4, epic 8 fragments; weapons give weapon fragments, and one of those converts into 10 armor fragments (back costs 15). A common Hollow piece sells for 400-1,300 z, so commons are dismantled while the forge has a use for fragments and sold when cash is low. Kept: the best copy each member could wear, pieces the Codex asks for, up to 100 points per damage weapon to fuse. Never: locked pieces, legendaries, epics of the last two families.
 * **Codex tiers:** an open tier takes every matching drop until it is full, so its price counts those drops too.
 
 * **Bosses (v1.8.0):** each mini-boss or MVP is fought once, weakest first, when it should take under 8 min and one hit is at most 12% of the tank's HP. A loss costs only the cooldown and is retried at 12% more power. Beaten bosses are then collected from the queue whenever they are ready (60-90 min for minis, 2-4 h for MVPs): same loot, no exp, and the hunt goes on. Three beaten minis open the MVP rooms.
@@ -240,7 +242,7 @@ Line = (highest level)² × 25 (setting): 10k at Lv 20, 40k at Lv 40, 90k at Lv 
 
 * **MVPs, mini-bosses, the Queue, the Tower.** The rebirth trial needs an MVP level 80+ kill; the Tower needs 3 chars at 50+. Run these yourself (the script won't interrupt them).
 * **Buying hunt slots** (100k / 600k / 2.5M / 5M / 8M zeny for slots 2–6, after the matching NPC request).
-* Talent Mastery page, set-tier payments in the equipment Codex, fusion, crafting, cards, cooking, homunculus.
+* Talent Mastery page, cooking, homunculus.
 * Offline map: pick an EXP map in Hunt › Offline (offline gives 90% exp/zeny, no cards/coins).
 
 ## Tested
