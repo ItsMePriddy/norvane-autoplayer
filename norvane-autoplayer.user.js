@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.10.2
+// @version      1.10.3
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.10.2';
+  const VERSION = '1.10.3';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -1700,7 +1700,7 @@
         if (seen.has(key)) continue; seen.add(key);
         const rotate = /diferentes|different/i.test((l.curto || '') + (l.texto || ''));
         const anyMap = !rotate && l.onde.salas.length > 6; // "any monster/boss": progresses anywhere
-        out.push({ text: l.texto, salas: l.onde.salas, rotate, anyMap });
+        out.push({ text: l.texto, salas: l.onde.salas, rotate, anyMap, have: l.atual, goal: l.alvo });
       }
     }
     return out;
@@ -1716,8 +1716,10 @@
     const cur = S().progress.roomId;
     if (arrival.room !== cur) { arrival.room = cur; arrival.kills = killsIn(cur); }
     mem.trialVisited = mem.trialVisited || {};
+    // The tracker lists dailies too, without an id: same target and progress. dailyPick places those (fastest map).
+    const daily = ((party().diarias || {}).lista || []).filter((d) => !d.entregue && DAILY_MAP.includes(d.tipo)).map((d) => [d.alvo, dailyHave(d)]);
     for (const o of objectives()) {
-      if (o.anyMap) continue;
+      if (o.anyMap || daily.some(([goal, have]) => goal === o.goal && Math.abs(have - o.have) <= 5)) continue; // kills land between the two reads
       const ok = eligible.filter((r) => o.salas.includes(r.id));
       if (!ok.length) continue;
       if (o.rotate) {
@@ -1785,19 +1787,24 @@
   }
   // Dailies: they pay far more than hunting (a "collect 100" paid 264k zeny), and the weekly for 12 dailies
   // pays millions. For the ones a map can finish, go where it takes the least time.
+  const DAILY_MAP = ['mapa', 'raca', 'elemento', 'coleta'];
+  function dailyHave(o) {
+    if (o.tipo === 'coleta') return bagCount(o.chave);
+    const D = data(); if (!D) return 0;
+    return Object.entries(party().mobKills || {}).reduce((a, [id, n]) => {
+      const m = D.monsters[id]; if (!m) return a;
+      const hit = o.tipo === 'mapa' ? (((roomsLive || {})[o.chave] || {}).mobIds || []).includes(id) : !m.isMvp && (o.tipo === 'raca' ? m.race : m.element) === o.chave;
+      return a + (hit ? +n || 0 : 0);
+    }, 0) - (o.base || 0);
+  }
   function dailyPick(eligible) {
     const d = party().diarias, D = data(); if (!d || !D || !roomsLive) return null;
     const perH = Math.max(2000, Math.min(6000, rates().kills || 2500));
     const week = (d.semanais || []).find((o) => o.tipo === 'diarias' && !o.entregue), share = week ? ((week.premio || {}).zeny || 0) / (week.alvo || 12) : 0;
     let best = null;
     for (const o of d.lista || []) {
-      if (o.entregue || !['mapa', 'raca', 'elemento', 'coleta'].includes(o.tipo)) continue;
-      const have = o.tipo === 'coleta' ? bagCount(o.chave) : Object.entries(party().mobKills || {}).reduce((a, [id, n]) => {
-        const m = D.monsters[id]; if (!m) return a;
-        const hit = o.tipo === 'mapa' ? ((roomsLive[o.chave] || {}).mobIds || []).includes(id) : !m.isMvp && (o.tipo === 'raca' ? m.race : m.element) === o.chave;
-        return a + (hit ? +n || 0 : 0);
-      }, 0) - (o.base || 0);
-      const rem = (o.alvo || 0) - have; if (rem <= 0) continue; // done: the quest task hands it in
+      if (o.entregue || !DAILY_MAP.includes(o.tipo)) continue;
+      const rem = (o.alvo || 0) - dailyHave(o); if (rem <= 0) continue; // done: the quest task hands it in
       for (const r of eligible) {
         const ms = (((roomsLive[r.id] || {}).mobIds) || []).map((id) => D.monsters[id]).filter(Boolean); if (!ms.length) continue;
         const f = o.tipo === 'mapa' ? (r.id === o.chave ? 1 : 0)
