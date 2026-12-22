@@ -10,7 +10,7 @@ Status: [x] done and seen working live Â· [~] partly done or not verified live Â
 | [x] | Map choice | trial > daily quest > catch-up > loot when short > gear > exp |
 | [~] | Hunting mode (Together / Spread / Puller) | v1.7.0: measured per map (clock-simulated); first live result pending |
 | [~] | Potions | HP: cheaper with a healer. SP: fighters stop buying when over 40% of income; automatic trigger seen live (213k/h potions vs 32k/h income) |
-| [x] | Selling, padlocks | live: 184k from the old pile, 91 drops padlocked |
+| [x] | Selling, padlocks | live: 184k from the old pile, 91 drops padlocked; v1.10.2 also sells food the healing never uses (about 100k z) |
 | [x] | Refining | live: all worn pieces +4, weapons +7; keeps 250 Elunium |
 | [~] | Codex (maps, gear) | paid tiers only when rich and under 2 h of measured income |
 | [x] | Talents | value per zeny |
@@ -20,7 +20,7 @@ Status: [x] done and seen working live Â· [~] partly done or not verified live Â
 | [~] | Treasure Maps | v1.10.0: run for armor fragments, a daily, or when 45 of 50 are held; first live run pending |
 | [ ] | Champions (chase at once?), map Domain | |
 | [ ] | Kitchen and food | |
-| [ ] | Boss shop (MVP coins), boxes | |
+| [ ] | Boss shop (MVP coins), boxes | opens with the MVP request at Lv 50. 5 coins = a set box where you choose the piece (random rarity): best use is a weapon. No unopened boxes in the bag |
 | [~] | Dailies, weeklies, presence, season pass | v1.9.1: map follows open dailies (kill in map / race / element, collect). Weekly "12 dailies" pays 2.98M z + 8 gift boxes, so finish 3 a day. A swap costs 500 z x highest level: never clicked (its button looks like a claim button!). Attendance pays itself; season pass claimed since v1.10.1. MVP rooms and Kitchen: NPC requests appear at Lv 50 |
 | [ ] | Tower, relics | from Lv 70 |
 | [ ] | Homunculus, guild, arena | |

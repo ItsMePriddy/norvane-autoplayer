@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.10.1
+// @version      1.10.2
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.10.1';
+  const VERSION = '1.10.2';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -740,6 +740,9 @@
   const QUEST_ITEMS = { jellopy: 10, sticky_mucus: 5, wing_of_fly: 3, feather: 10, clover: 10, green_herb: 10, carrot: 20, horn: 20, worm_peelings: 10, garlet: 20, spawn: 5, sticky_webfoot: 5, candy: 10, piece_of_cake: 5, iron: 3, shell: 10, poison_spore: 10, scell: 10, fluff: 10, iron_ore: 5, phracon: 10, meat: 20, honey: 5 };
   // Total each material costs across the Kitchen's 60 recipe levels (decoded; opens at Lv 50). That much stays.
   const COOK_ITEMS = { grasshopper_s_leg: 10, sticky_webfoot: 35, green_herb: 140, shining_scales: 80, wooden_block: 30, wild_boar_s_mane: 55, pumpkin_head: 100, leaflet_of_aloe: 75, chinese_ink: 30, thin_n_long_tongue: 50, aloebera: 20, spawn: 8, mushroom_spore: 210, bat_wing: 15, nipper: 25, pumpkin: 10, fatty_chubby_earthworm: 10, tentacle: 15, animal_blood: 13, fish_tail: 50, dragon_train: 50, mementos: 70, raccoon_leaf: 25, coconut_fruit: 10, clover: 205, scales_shell: 30, fin: 15, honey_jar: 10, izidor: 3 };
+  // Food (meat, candy, grape...): automatic healing only takes items named potion or herb, so it just piles up.
+  // SP food sells for more than the blue potion that gives the same SP. The game locks all of it by default.
+  const isFood = (it) => it.type === 'consumable' && /^heal_(hp|sp)$/.test((it.effect || {}).kind || '') && !/potion|herb|dish|jelly|mastela|leaflet|_p$/.test(it.id);
   const ORES = ['phracon', 'emveretarcon', 'oridecon', 'elunium'];
   // How many of each material must stay: open Codex tiers, dailies, NPC quests.
   function materialKeep() {
@@ -791,12 +794,12 @@
     const before = party().zeny; let kinds = 0;
     for (const e of (party().inventory || []).slice()) {
       const it = items[e.itemId];
-      if (!it || it.type !== 'material' || e.itemId === 'traco_de_talento' || !it.sellPrice) continue; // no price = champion and boss drops for fusion
+      const food = !!it && isFood(it); if (!it || (it.type !== 'material' && !food) || e.itemId === 'traco_de_talento' || !it.sellPrice) continue; // no price = champion and boss drops for fusion
       const ore = ORES.includes(e.itemId);
       const locked = ((party().autoSell || {}).excludedItemIds || []).includes(e.itemId);
-      if (locked && !ore) continue; // locked by the player (or by the game): never sold
-      const n = e.quantity - (keep[e.itemId] || 0) - (ore ? Math.max(oreNeed[e.itemId], e.itemId === 'elunium' ? ARMOR_ORE : 0) + 40 : 0);
-      if (n <= 0) continue;
+      if (locked && !ore && !food) continue; // locked by the player (or by the game): never sold
+      const n = e.quantity - (keep[e.itemId] || 0) - (ore ? Math.max(oreNeed[e.itemId], e.itemId === 'elunium' ? ARMOR_ORE : 0) + 40 : 0) - (food ? 10 : 0);
+      if (n <= 0 || (food && n * it.sellPrice < 1000)) continue;
       const h = bag(); if (!h) break;
       if (locked) { if (!h.onToggleItemAutoSell) continue; h.onToggleItemAutoSell(e.itemId, true); await sleep(80); }
       const z0 = party().zeny;
@@ -1063,13 +1066,14 @@
     }
     const opts = [], left = {}, best = {};
     for (const i of p.inventory || []) {
-      const it = D.items[i.itemId]; if (!it || it.type !== 'card' || !(i.quantity > 0) || locked.includes(i.itemId)) continue;
+      const it = D.items[i.itemId]; if (!it || it.type !== 'card' || !(i.quantity > 0)) continue; // padlock: stays out of the album, still goes on gear
       left[i.itemId] = i.quantity; best[i.itemId] = Math.max(...p.members.map((m) => cardValue(m, i.itemId)));
       for (const f of free) if (f.group === slotGroup(it.cardSlot)) { const v = cardValue(f.m, i.itemId); if (v >= CARD_MIN) opts.push({ card: i.itemId, f, v: v * (lineOf(f.m) === 'ranger' ? 1.1 : 1) }); }
     }
     for (const o of opts.sort((a, b) => b.v - a.v)) while (left[o.card] > 0 && o.f.left > 0) { left[o.card]--; o.f.left--; out.socket.push({ card: o.card, m: o.f.m, id: o.f.id, v: o.v }); }
     const pasted = (p.albumDeCartas || {}).coladas || {}, no = mem.cardNo || {};
     for (const [id, n] of Object.entries(left)) {
+      if (locked.includes(id)) continue;
       if (n > 0 && !pasted[id] && !no[id]) out.album.push(id);
       else if (n > 0 && pasted[id] && best[id] < CARD_KEEP && !Object.values(D.items[id].cardDamageVsRace || {}).some((x) => x >= 20) && !no['r' + id]) out.recycle.push(id);
     }
