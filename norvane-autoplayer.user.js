@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.11.1
+// @version      1.12.0
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.11.1';
+  const VERSION = '1.12.0';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -142,21 +142,22 @@
   // when the party's highest level reaches 12 / 20 / 28 / 38 / 48 (decoded), so a new save goes:
   //   Lv 1-11  Swordsman alone (tank build survives without heals; leads, opens maps)
   //   Lv 12    + Archer            mercenary heals (5-6k zeny/h this early)
-  //   Lv 20    + Archer            damage first: a member's exp = kills x (1 + 5%/extra) / members,
-  //                                so a low-damage healer slows everyone while the mercenary suffices
-  //   Lv 28    + Acolyte           = the measured best 4 (123 kills/min); Hollow maps start to hurt
-  //   Lv 38    + Mage              AoE once it reaches Wizard
-  //   Lv 48    + Merchant          zeny / drops
+  //   Lv 20    + Mage              3 characters at Lv 25: 3,530 kills/h, against 2,420 with a second Archer
+  //   Lv 28    + Acolyte           Hollow maps start to hurt; without a Priest later, potions cost millions/h
+  //   Lv 38    + Mage              Lv 36: 5,060 kills/h, against 4,080 with a second Archer
+  //   Lv 48    + Swordsman         becomes the Knight (Bowling Bash), a third of the damage at Lv 62
+  // Measured by running parties through the game's own engine (STRATEGY.md, "The long-term party").
   // Every newcomer starts at Lv 1 (bench gets no exp); the catch-up rule levels it fast.
-  const PLAN_VERSION = 6;
+  const PLAN_VERSION = 7;
   const SLOT_LEVEL = { 1: 1, 2: 12, 3: 20, 4: 28, 5: 38, 6: 48 };
-  const HUNTER = { first: 'archer', second: 'hunter', b1: 'archer_double', b2: 'hunter_alt', bT: 'sniper', role: 'damage: Double Strafe / Arrow Shower, then falcon + traps' };
+  const WIZARD = { first: 'mage', second: 'wizard', b1: 'mage_firewall', b2: 'wizard_b', bT: 'high_wizard', role: 'AoE' };
   const DEFAULT_PLAN = [
     { first: 'swordsman', second: 'crusader', b1: 'swordsman_vit', b2: 'crusader_b', bT: 'paladin', role: 'tank', tank: true },
-    { ...HUNTER }, { ...HUNTER },
+    { first: 'archer', second: 'hunter', b1: 'archer_double', b2: 'hunter_b', bT: 'sniper', role: 'damage on single and flying targets' },
+    { ...WIZARD },
     { first: 'acolyte', second: 'priest', b1: 'acolyte_suporte', b2: 'priest_b', bT: 'high_priest', role: 'healer / buffs (mercenary heals until then)' },
-    { first: 'mage', second: 'wizard', b1: 'mage_firewall', b2: 'wizard_b', bT: 'high_wizard', role: 'AoE' },
-    { first: 'merchant', second: 'blacksmith', b1: 'merchant_economia', b2: 'blacksmith_alt', bT: 'whitesmith', role: 'zeny / drops' },
+    { ...WIZARD },
+    { first: 'swordsman', second: 'knight', b1: 'swordsman_agi', b2: 'knight_b', bT: 'lord_knight', role: 'damage: Bowling Bash' },
   ];
 
   const DEFAULTS = {
@@ -831,7 +832,7 @@
     const D = data(); if (!D) return [];
     const top = mapContext().topFam; const out = [];
     for (const m of fieldMembers()) {
-      const dealer = !['swordsman', 'acolyte', 'crusader', 'priest'].includes(m.jobId);
+      const dealer = isDealer(m);
       for (const id of Object.values(m.equipped || {})) {
         const e = id && (m.equipmentInventory || []).find((x) => x.instanceId === id);
         const mm = e && /^set_([a-z]+)_/.exec(e.itemId || ''); const it = e && D.items[e.itemId];
@@ -906,7 +907,8 @@
   const SHARDS = { common: 1, uncommon: 2, rare: 4, epic: 8, legendary: 16 };
   const REROLL_COST = { uncommon: 4, rare: 8, epic: 16, legendary: 32 };
   const setOf = (id) => { const m = /^set_([a-z]+)_([a-z]+)_(.+)$/.exec(id || ''); return m && { fam: FAMILIES.indexOf(m[1]), line: m[2], slot: m[3] }; };
-  const isDealer = (m) => !['swordsman', 'knight', 'lord_knight', 'crusader', 'paladin', 'acolyte', 'priest', 'high_priest', 'novice'].includes(m.jobId);
+  // Swordsmen count too: with SP potions the tank deals 20% of the damage at Lv 38, and Crusader + Knight 60% at Lv 62.
+  const isDealer = (m) => !['acolyte', 'priest', 'high_priest', 'novice'].includes(m.jobId);
   const isCaster = (m) => ['arcane', 'devout'].includes(lineOf(m));
   const shards = (weapon) => { const b = party().bancada || {}; return (weapon ? b.fragmentosDeArma : b.fragmentos) || 0; };
   const wornIn = (m, slot) => { const id = (m.equipped || {})[slot]; return id ? (m.equipmentInventory || []).find((e) => e.instanceId === id) : null; };

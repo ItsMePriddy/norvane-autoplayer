@@ -75,40 +75,46 @@ Script logic: eligible = unlocked, ≤ party avg level + 3, and gear not more th
 
 Map lines of the v1.4 party: guardian (Crusader), devout (Priest), ranger (Hunters), arcane (Wizard), merchant (Blacksmith).
 
-## The long-term party (v1.5 plan: measured, staged from Lv 1)
+## The long-term party (v1.12 plan: run through the game's own engine)
 
 **Plan order = join order = field priority**: with N field slots, slots 1..N hunt.
 
 | # | Joins at party Lv | Path (builds) | Job |
 |---|---|---|---|
 | 1 | 1 | **Swordsman → Crusader → Paladin** (`swordsman_vit` → `crusader_b` → `paladin`) | Tank. Solos Lv 1–11. |
-| 2 | 12 | **Archer → Hunter → Sniper** (`archer_double` → `hunter_alt` → `sniper`) | Main damage. |
-| 3 | 20 | **Archer → Hunter → Sniper** (same) | Main damage. |
-| 4 | 28 | **Acolyte → Priest → High Priest** (`acolyte_suporte` → `priest_b` → `high_priest`) | Heals and buffs. Completes the measured best four. |
-| 5 | 38 | **Mage → Wizard → High Wizard** (`mage_firewall` → `wizard_b` → `high_wizard`) | Area damage. |
-| 6 | 48 | **Merchant → Blacksmith → Whitesmith** (`merchant_economia` → `blacksmith_alt` → `whitesmith`) | Zeny and drops. |
+| 2 | 12 | **Archer → Hunter → Sniper** (`archer_double` → `hunter_b` → `sniper`) | Damage on single and flying targets. |
+| 3 | 20 | **Mage → Wizard → High Wizard** (`mage_firewall` → `wizard_b` → `high_wizard`) | Area damage. |
+| 4 | 28 | **Acolyte → Priest → High Priest** (`acolyte_suporte` → `priest_b` → `high_priest`) | Heals and buffs. |
+| 5 | 38 | **Mage → Wizard → High Wizard** (same) | Area damage. |
+| 6 | 48 | **Swordsman → Knight → Lord Knight** (`swordsman_agi` → `knight_b` → `lord_knight`) | Damage: Bowling Bash. |
 
-**Why this order (v1.5):**
-* **Field slots open by themselves** when the party's highest level reaches 12 / 20 / 28 / 38 / 48 (decoded; free on new saves). The roster holds 3 per slot, and a benched character gets no exp. So each new slot means one new Lv 1 character, and the only real choice is which role comes next.
-* **Each member's exp = kills × (1 + 5% per extra hunter) ÷ hunters.** A member who adds few kills makes everyone level slower. Archers added the most kills per seat in the measurements below (first-class Archers, before any second-class skills). An Acolyte adds few.
-* **Until Lv 28 the mercenary is the healer.** She costs 5–14k zeny/h at these levels and the script keeps her hired whenever nobody has Heal. In that case the zeny reserve drops to one hour of her price, because young saves rarely hold the full reserve.
-* **At Lv 28 the Acolyte joins.** Hollow-tier maps start to hurt, and that gives the exact four measured best (tank + Acolyte + 2 Archers, 123 kills/min).
-* **The Swordsman goes first** because the tank build survives without heals (no mercenary while there is only one character), and the first character carries the party's highest level.
-* **Newcomers catch up quickly.** A newcomer more than 15 levels behind leads (65% of exp), and the party hunts a map near its level. There the ×4 low-level multiplier applies. The Archer at Lv 12 needs no catch-up (gap under 15).
+**How it was measured (v1.12, game 1.0.13):** parties run through the game's own engine offline, Spread mode, SP potions on. Check against the live game: Huge Amering 103 s (live 122 s), Mastering 175 s (live 240–250 s, fought without SP potions). Runs vary by about 10%, so smaller gaps mean nothing. The rebirth jobs (Lv 99) are **not** measured yet.
 
-Existing saves: characters are matched to slots by class as before. Only parties with 2–3 field slots see a change: there the Acolyte goes to the bench while two Archers hunt.
+Second jobs, Lv 62, Ember sets, kills/h (mean of 4 runs):
 
-Hunting mode: **Together** (`junto`).
-
-**Why: measured on your save** (Thief Bug Nest, 4 slots, about 2.3 min each run):
-
-| Field | Mode | Kills/min | Damage/min per character |
+| Party (always Crusader + Priest) | Steel (wind) | Ghoul (undead) | Mjolnir (earth/poison) |
 |---|---|---|---|
-| Swordsman 27, Mage 30, Mage 24, Acolyte 21 | Together | 76 | Mages 7.9k / 4.8k, Swordsman 31.5k |
-| Swordsman 27, Archer 33, Archer 27, Acolyte 21 | Together | **123** | Archers 22.8k / 21.0k |
-| same archers | Puller | 105 | Archers 14.4k / 12.8k |
+| 2 Hunters (`hunter_alt`), Wizard, Blacksmith = old plan | 5,052 | 7,788 | 6,864 |
+| 2 Hunters (`hunter_b`), Wizard, Blacksmith | 6,924 | 8,274 | 8,202 |
+| 2 Hunters (`hunter_b`), Wizard, Knight | 7,842 | 9,516 | 7,440 |
+| **Hunter, 2 Wizards, Knight = new plan** | 6,636 | 9,900 | 10,596 |
+| Hunter, 2 Wizards, Assassin (Katar) | 5,364 | 8,904 | 8,502 |
+| Hunter, Wizard, Knight, Assassin (Katar) | 7,404 | 9,756 | 8,460 |
 
-Archers kill 61% faster than mages at these levels. Together beats Puller by about 15% for this party.
+* **No Priest = potions for 4–11M z/h** at Lv 62. The healer stays, even though it adds little damage.
+* **Bosses (MVPs at Lv 62):** the new plan is a little better than the old one. A Katar Assassin beats Orc Hero, Orc Lord and Eddga in 3–7 min, where both plans often need more than 8. It farms slower, so it is an extra for later, not a seat.
+* **Tower (Lv 70+, teams of 3):** floors 5–25 fall in 4–104 s with every team tried. Early floors do not decide the party.
+* **First jobs (Lv 37–49, Marin Glacier):** swapping one seat changes 0–15%. What matters now is SP potions (+75%) and Spread (+30%).
+
+**Levelling a low character is cheap.** While it leads (65% of the exp) on a map near its level, the ×4 low-level multiplier makes the whole party earn more exp than on its own map (444k/h against 216k/h). Estimates: Mage 24 → 38 about 1 h, Swordsman 4 → 38 about 1.5 h.
+
+**Rules behind the order:**
+* **Field slots open by themselves** when the party's highest level reaches 12 / 20 / 28 / 38 / 48 (decoded). The roster holds 3 per slot, and a benched character gets no exp.
+* **Each member's exp = kills × (1 + 5% per extra hunter) ÷ hunters.** A member who adds few kills slows everyone.
+* **Until Lv 28 the mercenary is the healer** (5–14k zeny/h at these levels). The script keeps her hired whenever nobody has Heal.
+* **Third member at Lv 25:** Mage 3,530 kills/h, Archer 2,420. **Fifth at Lv 36:** Mage 5,060, Archer 4,080. With SP potions the third member is a tie.
+
+Existing saves: characters are matched to slots by class, highest level first. The second Archer and the Merchant go to the bench when the new plan's characters take their seats. Nobody is deleted.
 
 **Discord (#class-balance, Dec 2026):**
 * Basic-attack builds lead.

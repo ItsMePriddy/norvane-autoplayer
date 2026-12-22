@@ -8,8 +8,9 @@ Status: [x] done and seen working live Â· [~] partly done or not verified live Â
 | | Mechanic | State and next step |
 |---|---|---|
 | [x] | Map choice | trial > daily quest > catch-up > loot when short > gear > exp |
-| [~] | Hunting mode (Together / Spread / Puller) | v1.7.0: measured per map (clock-simulated); first live result pending |
-| [~] | Potions | HP: cheaper with a healer. SP: fighters stop buying when over 40% of income; automatic trigger seen live (213k/h potions vs 32k/h income) |
+| [~] | Hunting mode (Together / Spread / Puller) | measured per map; v1.11.0 tries Spread first and drops a mode under 75% of the best after one round. Live on Marin Glacier: Spread with SP potions 10.2k kills/h, Puller without them 4.8k |
+| [~] | Party plan | v1.12.0: Crusader, Hunter, 2 Wizards, Priest, Knight; about 38% faster than the old plan at Lv 62 in the engine (table in STRATEGY.md). Next: measure the rebirth jobs before Lv 99; a Katar Assassin as a 7th character for MVPs once the six are at Lv 60 |
+| [x] | Potions | HP: cheaper with a healer. SP: +75% kills in the engine, so the bank pays: saving starts under 4x the cash line and ends at 8x (v1.11.0). v1.11.1 fixed the settings window, seen working live |
 | [x] | Selling, padlocks | live: 184k from the old pile, 91 drops padlocked; v1.10.2 also sells food the healing never uses (about 100k z) |
 | [x] | Refining | live: all worn pieces +4, weapons +7; keeps 250 Elunium |
 | [~] | Codex (maps, gear) | paid tiers only when rich and under 2 h of measured income |
