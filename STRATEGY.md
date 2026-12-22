@@ -35,10 +35,14 @@ Console helpers (F12): `NVA.talentPlan()`, `NVA.mercWants()`, `NVA.partyWants()`
 | builds | Picks the plan's build when a character has none, and swaps to the second-class build right after a promotion it watched (that swap is free). Never touches builds you set yourself. |
 | equip | "Equip best" on every character every 90 s. |
 | sell | The game's "sell gear up to configured rarity" every 3 min (uses YOUR auto-sell settings). |
+| materials | Turns on the game's "sell material on drop" (Lv 10) and sells the pile already in the bag. Open Codex tiers, quests and refining keep what they need; items you locked are never sold. |
+| refine | Worn set gear to +4 (never fails), weapons of the current tier to the safe limit, armor too when cash is rich. Needs the Forge unlocked. |
+| potions | A cheaper HP potion while someone heals and nobody died in the last 3 h. A potion you picked yourself is left alone. |
+| cash | Hunts the best-paying map while zeny is short (see Cash). |
 | collect | Storage "collect all" (boss drops), patch gifts. |
 | create | Fills a free party slot with a new character (the plan decides its class at Job 10). |
 | leader | When the level gap in the field is ≥ 15, makes the lowest character leader (gets 65% of exp); back to even split when the gap is < 5. |
-| huntMode | Sets the party to **Puller** once 3+ characters hunt. |
+| huntMode | Sets the hunting mode from Settings (default **Together**) once 3+ characters hunt. |
 | map | Picks the map (below). Never interrupts Tower or boss fights. |
 
 Stops driving the UI for 20 s whenever you click or type, so you can play alongside it.
@@ -54,9 +58,10 @@ Stops driving the UI for 20 s whenever you click or type, so you can play alongs
 
 Script logic: eligible = unlocked, ≤ party avg level + 3, and gear not more than one tier behind.
 1. A trial/request/daily objective on a map → go there (rotates maps for the Acolyte/Priest "different maps" trials).
-2. Someone has fewer than 8/10 slots covered for the best eligible set → the best EXP map of that tier. A slot is covered when the character wears that set (or better), or when the party owned the piece and "Equip best" kept something stronger. The hunt ends after 15,000 kills on that tier's maps (Settings: "Stop hunting a set after this many kills"); a character who joins later gets their own 15,000.
-3. Otherwise → the highest EXP-tagged map.
-4. Two wipes on a map within 15 min → that map is benched for 30 min.
+2. Zeny is short → the map with the best income near the party's level (auto mode only).
+3. Someone has fewer than 8/10 slots covered for the best eligible set → the best EXP map of that tier. A slot is covered when the character wears that set (or better), or when the party owned the piece and "Equip best" kept something stronger. The hunt ends after 15,000 kills on that tier's maps (Settings: "Stop hunting a set after this many kills"); a character who joins later gets their own 15,000.
+4. Otherwise → the highest EXP-tagged map.
+5. Two wipes on a map within 15 min → that map is benched for 30 min.
 
 | Tier | Maps (level · lines · EXP/LOOT) |
 |---|---|
@@ -183,12 +188,12 @@ Buy order the script uses: value per zeny, where value = what the node does for 
 * **Map Codex:** each map asks for its monsters' materials in 5 tiers. Amount = drop rate × (50, 150, 350, 750, 1,550) × (2 up to Lv 30 maps, 3 to 50, 4 to 70, 5 above). Tiers 2–5 must be opened with zeny: 30k × (2, 3, 4 or 5)² × (tier − 1). Example: 120k for tier 2 on an early map, 3M for tier 5 on a Lv 80 map.
 * Bonus per completed tier: **+0.5%, +0.5%, +1%, +1%, +4% exp**, for the whole account. That's 7% exp per map, 41 maps.
 * **Equipment Codex:** the first piece of each item at each rarity adds +0.05% to +0.4% exp **and** loot.
-* Zeny from selling materials is tiny next to this (Jellopy sells for a few zeny; 70 of them complete tier 1 of the Training Grounds). **Turn in first, sell only true surplus.**
+* **Turn in for free tier 1 first, then sell the surplus.** Up to v1.5.2 the script never sold materials, which starved the party of zeny.
 * The game already protects Codex, trial, request and daily materials from "sell material on drop"; offline, materials are always sold. Its "Sell all" button does **not** protect them, so the script never uses it.
 
 Script (features `codex`, `talents`, `sell`):
 1. Every 10 min: open Codex → "turn in on all hunts" → equipment tab → "turn in to all sets". These are the game's own buttons.
-2. Open paid tiers when the materials for them are mostly in your bag (≥ 50%), ranked by exp% per zeny together with talent levels.
+2. Open paid tiers only when cash is **rich** and the price is under 2 hours of net income (setting): for the current map, or when ≥ 50% of the materials are in your bag. Ranked by exp% per zeny together with talent levels.
 3. Gear duplicates are sold by the game's own sell table (it keeps Codex-requested pieces).
 4. A zeny reserve (setting) is never spent.
 
@@ -196,14 +201,30 @@ Change the plan: edit `DEFAULT_PLAN` in the script (classes + build ids). Build 
 
 Alternatives: swap slot 5 to **Merchant → Blacksmith** if you want more drops (Blacksmith's relic class bonus is drop chance) at the cost of a 4th line.
 
+## Cash: when to farm zeny, when to farm exp (v1.6, decoded from game 1.0.13)
+
+| Mode | When | What changes |
+|---|---|---|
+| low | zeny < line, or falling below it within 3 h at the measured rate. Ends at 2 × line. | Best-paying map, cheapest potions, no paid Codex tiers, no "just in case" mercenary; refining waits for 2 × line. |
+| ok | in between | Exp/gear maps, cheaper potions, refining. |
+| rich | zeny ≥ 4 × line and ≥ 3 × reserve, not losing zeny | Automatic potions, paid Codex tiers, armor to the safe limit. |
+
+Line = (highest level)² × 25 (setting): 10k at Lv 20, 40k at Lv 40, 90k at Lv 60.
+
+* **Map income:** Σ drop rate × sell price of materials, including the map's treasure drops, times the monster's drop rolls. Maps you hunted 10+ min in the last 24 h use the measured net zeny/h (potions included); others are scaled from it by monster HP. Toy Factory (39) pays 312 z per kill against 48 at Marin Glacier (37).
+* **Refining:** 150 × 1.5^level zeny plus 1 ore per try up to +4, which never fails: about 1,220 z per piece for +24 power. Then 60/40/40% and 2 ore. Up to the safe limit (Jellopy–Hollow +7, Ember/Shadow +6, Ruin/Storm +5, Zenith +4) a failure costs only zeny and ore; the script stops there.
+* **Potions, HP per zeny:** Red 1.22 · Orange 0.54 · Yellow 0.27 · White 0.15 · Concentrated red 0.11. "Automatic" wants a potion that covers 20% of the missing HP, so big characters drink the dearest.
+
 ## Things the script leaves to you
 
 * **MVPs, mini-bosses, the Queue, the Tower.** The rebirth trial needs an MVP level 80+ kill; the Tower needs 3 chars at 50+. Run these yourself (the script won't interrupt them).
 * **Buying hunt slots** (100k / 600k / 2.5M / 5M / 8M zeny for slots 2–6, after the matching NPC request).
-* Talent Mastery page, set-tier payments in the equipment Codex, refine/fusion, cards, cooking, homunculus.
+* Talent Mastery page, set-tier payments in the equipment Codex, fusion, crafting, cards, cooking, homunculus.
 * Offline map: pick an EXP map in Hunt › Offline (offline gives 90% exp/zeny, no cards/coins).
 
 ## Tested
+
+v1.6.0 (game 1.0.13, throwaway save edited to Lv 38 with its network cut off): sell-on-drop switched on, 8 kinds of surplus sold while Codex, quest and refining amounts stayed; 25 of 25 refines, all pieces +4 and the weapon +5; potions switched down and back; map choice went loot → gear once zeny passed 2 × line. All 222 number tables of the previous game build are unchanged in 1.0.13. Not tested: a real save, long-run zeny/h, a paid Codex tier under the new rule.
 
 v1.5.2 (map logic run against a simulated party, old and new code side by side): a Lv 38 party with 4-6 of 10 Hollow pieces and 100,000 kills stays on the gear map with v1.5.1 and moves to EXP with v1.5.2. Also checked: owned-but-unworn pieces count, a newcomer gets their own hunt, 0 = never stop. Loaded in the live game on a throwaway save. Not tested on the real save.
 
