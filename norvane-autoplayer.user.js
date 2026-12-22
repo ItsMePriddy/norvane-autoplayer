@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.10.3
+// @version      1.10.4
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.10.3';
+  const VERSION = '1.10.4';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -1583,7 +1583,13 @@
     if (cp0 === false) { codexSnap = { locked: true, t: Date.now() }; return; }
     if (!cp0) { lastRun.codex = Date.now() - 540000; return; } // retry in a minute
     const cp = () => firstProps('onEntregarEmpilhavel') || cp0;
-    const have = () => { const h = {}; for (const i of party().inventory || []) h[i.itemId] = (h[i.itemId] || 0) + i.quantity; return h; };
+    const have = () => {
+      const h = {}; for (const i of party().inventory || []) h[i.itemId] = (h[i.itemId] || 0) + i.quantity;
+      // What an open "collect" quest counts in the bag is not for the Codex.
+      const d = party().diarias || {};
+      if (cfg.features.quests) for (const o of [...(d.lista || []), ...(d.semanais || [])]) if (o.tipo === 'coleta' && !o.entregue && h[o.chave]) h[o.chave] = Math.max(0, h[o.chave] - (o.alvo || 0));
+      return h;
+    };
     const rooms = Object.values(cp0.rooms || {}).filter((r) => r && r.mobIds).sort((a, b) => (a.recommendedLevel || 0) - (b.recommendedLevel || 0));
     if (!roomsLive && cp0.rooms) roomsLive = cp0.rooms;
     // 1. Hand in materials for every open tier, lowest maps first (what the game's "turn in on all hunts" does).
