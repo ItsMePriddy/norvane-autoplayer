@@ -2719,11 +2719,23 @@
   // Catch-up: a field character far behind leads (65% exp) and the party hunts a map within
   // 10 levels of that character, where its exp is not cut (decoded: carried characters lose
   // 20-85% beyond 10 levels, while low-level multipliers make a near-level map worth 3-4x).
+  // Carried by Lv 99 characters the killing speed is no limit, so the map with the most exp per kill after the level cut
+  // wins (docs/notes/P5-route.md, exp/h of the carried one in thousands). Not measured: like the others of its kind;
+  // Lv 70+ by what the party itself makes there against Drowned Grotto.
+  const CARRY_PACE = { room_marin: 520, room_steel: 400, room_ghoul: 700 };
+  const carryPace = (r, lv) => (CARRY_PACE[r.id] || (r.exp ? (r.lv > 70 ? 900 : 520) : 400)) * cutFor(lv, r.lv, MAX_BASE);
   function catchUpPick(rows, field) {
     if (!cfg.features.leader || field.length < 2) return null;
     const s = field.slice().sort((a, b) => a.level - b.level);
     const low = s[0]; const top = s[s.length - 1];
-    if (top.level - low.level < cfg.catchUpGap) return null;
+    const capped = top.level >= MAX_BASE && low.level < MAX_BASE;
+    if (top.level - low.level < cfg.catchUpGap && !(capped && altsOn() && isAlt(low))) return null;
+    if (capped) {
+      const can = rows.filter((r) => (r.st === 'ok' || r.st === 'too high') && r.lv <= low.level + 20).map((r) => ({ r, v: carryPace(r, low.level) })).sort((a, b) => b.v - a.v || b.r.lv - a.r.lv);
+      if (!can.length) return null;
+      const here = can.find((x) => x.r.id === S().progress.roomId), to = here && here.v >= 0.9 * can[0].v ? here : can[0];
+      return { room: to.r.id, why: `catch-up: ${low.name} (Lv ${low.level}) leads, carried by Lv ${MAX_BASE}s, on the map with the best exp for that level`, urgent: !here || here.v < 0.75 * can[0].v, catchUp: low.id };
+    }
     // 'too high' is measured against the average, which the newcomer drags down; gear limits still apply.
     const ok = rows.filter((r) => (r.st === 'ok' || r.st === 'too high') && r.lv <= Math.min(low.level + 7, top.level));
     if (!ok.length) return null;
