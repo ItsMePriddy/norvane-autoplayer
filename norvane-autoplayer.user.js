@@ -671,9 +671,12 @@
       const id = id0 === 'BOLT' ? BOLTS.find((b) => knows(m, b)) : id0;
       if (!id || !knows(m, id) || out.some((e) => e.id === id)) continue;
       out.push({ id, min });
-      if (out.length >= MAX_STEPS) break;
     }
-    return out.length ? out : null;
+    // Area spells wait for 2-3 monsters, so against a lone one (or a boss) a full list of them would leave only the basic
+    // attack: the last step is always the best single-target skill.
+    const one = out.find((e) => !e.min), cut = out.slice(0, MAX_STEPS);
+    if (one && !cut.includes(one)) cut[MAX_STEPS - 1] = one;
+    return cut.length ? cut : null;
   }
   // The game keeps the basic attack as the last rotation entry; window indexes skip it (blanks count).
   const basicOf = (m) => (mem.basicSkill || {})[m.jobId];
