@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.18.0
+// @version      1.18.1
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.18.0';
+  const VERSION = '1.18.1';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -786,11 +786,75 @@
   }
 
   // 5. Equip best + sell surplus.
+  // "Equip best" picks by power, which has no exp, loot, cast or attack speed, so it breaks sets. After it, each field
+  // character gets the best-scoring arrangement: a set is worth 1 / 2 / 3 at 3 / 5 / 7 pieces and 13 at 10 (the exp
+  // and loot rung), times its set scale. Damage outweighs one wearer's exp (a set two tiers down cost a
+  // Wizard 48% magic attack), so sets are built around the weapon "Equip best" picked: damage dealers keep that weapon and
+  // its tier, the others may also use one tier lower or any higher one.
+  const rungValue = (n) => (n >= 10 ? 13 : n >= 7 ? 3 : n >= 5 ? 2 : n >= 3 ? 1 : 0);
+  const pieceRank = (e) => gearRank(e) * 100 + (e.refineLevel || 0);
+  const wornMap = (m) => Object.fromEntries(Object.keys(m.equipped || {}).map((slot) => [slot, wornIn(m, slot)]).filter((x) => x[1]));
+  // before = worn ahead of "Equip best" (slot -> piece), m = the character after it. Returns slot -> piece to wear.
+  function setTarget(m, before) {
+    const { items } = data(), base = wornMap(m), type = (e) => (items[e.itemId] || {}).weaponType;
+    const held = Object.entries(before).filter(([, e]) => e.locked && (e.refineLevel || 0) < 4); // the player's padlock (the game padlocks every +4 itself)
+    const want = base.weapon && type(base.weapon);
+    const pool = Object.values(base).concat(party().equipmentInventory || [], (m.equipmentInventory || []).filter((e) => !Object.values(m.equipped || {}).includes(e.instanceId)))
+      .filter((e) => { const x = setOf(e.itemId), it = items[e.itemId]; return x && x.fam >= 0 && it && x.line === lineOf(m) && (it.requiredLevel || 1) <= m.level && (it.slot !== 'weapon' || !want || it.weaponType === want) && !held.some(([, h]) => h.instanceId === e.instanceId); });
+    const finish = (t) => { for (const [slot, e] of held) t[slot] = e; if (t.weapon && (items[t.weapon.itemId] || {}).twoHanded) delete t.shield; return t; };
+    const score = (t) => {
+      const n = {};
+      for (const e of Object.values(t)) { const it = items[e.itemId] || {}; if (it.setId) { const c = n[it.setId] = n[it.setId] || { n: 0, scale: it.setEscala || 1 }; c.n += it.setContaComo || 1; } }
+      return Object.values(n).reduce((a, c) => a + rungValue(c.n) * c.scale, 0);
+    };
+    const famOf = (e) => (e && setOf(e.itemId) || { fam: -1 }).fam, wf = famOf(base.weapon), dealer = isDealer(m);
+    let best = finish({ ...base }), top = score(best);
+    for (const fam of new Set(pool.map(famOf))) {
+      if (dealer ? fam !== wf : fam < wf - 1) continue;
+      const t = { ...base };
+      for (const e of pool.filter((q) => famOf(q) === fam).sort((a, b) => pieceRank(a) - pieceRank(b))) { const slot = items[e.itemId].slot; if (famOf(base[slot]) !== fam) t[slot] = e; } // the best copy lands last; the game's own pick of this tier stays
+      const v = score(finish(t)); if (v > top + 1e-6) { best = t; top = v; } // a tie keeps the game's pick
+    }
+    return best;
+  }
+  // Bag pieces of a set a field character wears (3+) or is collecting (its newest, or newer): one copy per missing slot.
+  function setKeep() {
+    const D = data(), keep = new Set(); if (!D) return keep;
+    const bag = (party().equipmentInventory || []).filter((e) => setOf(e.itemId) && D.items[e.itemId]).sort((a, b) => pieceRank(b) - pieceRank(a));
+    for (const m of fieldMembers().filter((q) => q.jobId !== 'novice')) {
+      const n = {}, got = new Set(), weapon = wornIn(m, 'weapon'), want = weapon && (D.items[weapon.itemId] || {}).weaponType;
+      for (const [slot, e] of Object.entries(wornMap(m))) { const x = setOf(e.itemId); if (!x || x.line !== lineOf(m)) continue; n[x.fam] = (n[x.fam] || 0) + ((D.items[e.itemId] || {}).setContaComo || 1); got.add(x.fam + slot); }
+      const newest = Math.max(-1, ...Object.keys(n).map(Number));
+      for (const e of bag) {
+        const x = setOf(e.itemId), it = D.items[e.itemId], key = x.fam + it.slot;
+        if (keep.has(e.instanceId) || got.has(key) || x.line !== lineOf(m) || (it.requiredLevel || 1) > m.level + 15 || !(n[x.fam] >= 3 || x.fam >= newest) || (it.slot === 'weapon' && want && it.weaponType !== want)) continue;
+        got.add(key); keep.add(e.instanceId);
+      }
+    }
+    return keep;
+  }
   async function taskEquip() {
     if (!due('equip', 90000) || anyModalOpen() || userBusy()) return;
     const ae = firstProps('onAutoEquip'); if (!ae) return;
     const p = party(); const prev = p.activeId;
-    for (const m of p.members) { if (await selectMember(m.id)) { firstProps('onAutoEquip').onAutoEquip(); await sleep(120); } }
+    const field = fieldMembers().map((m) => m.id), member = (id) => party().members.find((m) => m.id === id);
+    // Field first: it takes its set pieces out of the shared bag before anyone else looks.
+    for (const id of field.concat(p.members.map((m) => m.id).filter((x) => !field.includes(x)))) {
+      if (!await selectMember(id)) continue;
+      const before = wornMap(member(id));
+      firstProps('onAutoEquip').onAutoEquip(); await sleep(120);
+      if (!field.includes(id) || member(id).jobId === 'novice' || !data()) continue;
+      const target = setTarget(member(id), before);
+      for (const [slot, e] of Object.entries(target).sort((a, b) => (b[0] === 'weapon') - (a[0] === 'weapon'))) { // a two-handed weapon first: it frees the shield
+        const h = firstProps('onAutoEquip'); if (!h || !h.onEquip || party().activeId !== id) break;
+        if ((member(id).equipped || {})[slot] !== e.instanceId) { h.onEquip(e.instanceId); await sleep(60); }
+      }
+      const after = wornMap(member(id));
+      if (Object.keys({ ...before, ...after }).some((k) => (before[k] || {}).instanceId !== (after[k] || {}).instanceId)) {
+        const n = {}; for (const e of Object.values(after)) { const x = setOf(e.itemId); if (x) n[FAMILIES[x.fam]] = (n[FAMILIES[x.fam]] || 0) + (data().items[e.itemId].setContaComo || 1); }
+        log(`equip: ${member(id).name} changed gear, now ${Object.entries(n).map(([f, c]) => `${c} ${f}`).join(' + ') || 'no set'}`);
+      }
+    }
     if (prev) await selectMember(prev);
   }
   // The game sorts drops by rarity: sell, dismantle, fusion pile or keep. Its default sells every common piece.
@@ -817,7 +881,12 @@
     setFates(s);
     // Fresh set pieces wait in the bag for their +4 before anyone wears them.
     if (cfg.features.refine && data() && (party().equipmentInventory || []).length < 100) { const x = nextRefine(); if (x && freshPieces().some((e) => e.instanceId === x.id)) { lastRun.sell = Date.now() - 120000; return; } }
-    s.onSellAteOTeto();
+    // The game's sell button spares only padlocked pieces: lock the set pieces for the length of the sale.
+    const keep = setKeep(), hold = (party().equipmentInventory || []).filter((e) => keep.has(e.instanceId) && !e.locked).map((e) => e.instanceId);
+    const lock = firstProps('onToggleEquipmentLock'); if (hold.length && !lock) return;
+    const toggle = async () => { for (const id of hold) { (firstProps('onToggleEquipmentLock') || lock).onToggleEquipmentLock(id); await sleep(30); } };
+    await toggle();
+    try { (firstProps('onSellAteOTeto') || s).onSellAteOTeto(); await sleep(80); } finally { await toggle(); }
   }
 
   // ---- economy ----
@@ -1082,7 +1151,7 @@
   // Bag pieces somebody would still wear: the best one per member and slot that beats what is worn. Rare and
   // better also counts for members up to 15 levels short. Every other copy is spare.
   function gearKept() {
-    const D = data(), keep = new Set(), bag = (party().equipmentInventory || []).filter((e) => setOf(e.itemId) && D.items[e.itemId]);
+    const D = data(), keep = setKeep(), bag = (party().equipmentInventory || []).filter((e) => setOf(e.itemId) && D.items[e.itemId]);
     for (const m of party().members) for (const late of [false, true]) {
       const best = {};
       for (const e of bag) {
