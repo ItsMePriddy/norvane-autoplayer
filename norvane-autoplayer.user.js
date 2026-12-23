@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.25.0
+// @version      1.25.1
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.25.0';
+  const VERSION = '1.25.1';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -2081,10 +2081,11 @@
     const why = now - x.t > 48 * 3600e3 ? 'not hunted for 2 days' : setupDiff(x.fp, fp);
     // Gear often changes in steps: after one new test, the next waits 30 min (another party does not).
     if (why && (why === 'party' || now - x.fpT >= 30 * 60000 || now - x.t > 48 * 3600e3)) {
-      // A new skill or piece rarely lifts a mode that was a fifth behind: such a one waits for its timer (2 h of hunting)
+      // A new skill or piece rarely lifts a mode that was a fifth behind (gear: 15%): such a one waits for its timer (2 h of hunting)
       // instead of costing a window after every change. Another party, puller or healer starts from zero.
       const small = !/^(party|puller|healer|not hunted)/.test(why), { K, s } = modeScores(x), lead = Math.max(0, ...Object.values(s));
-      for (const [k, a] of Object.entries(x.m)) Object.assign(a, { skip: small && (a.n ? s[k] < lead - 0.2 * K : !!a.skip), n: 0, last: 0, old: true, bad: false, at: x.h });
+      // That timer must run on: gear changes every half hour would otherwise restart it for ever (seen live).
+      for (const [k, a] of Object.entries(x.m)) { const skip = small && (a.n ? s[k] < lead - (/^(skills|rotation|weapon)$/.test(why) ? 0.2 : 0.15) * K : !!a.skip); Object.assign(a, { skip, n: 0, last: 0, old: true, bad: false, at: skip ? a.at || 0 : x.h }); }
       Object.assign(x, { t: now, fp, fpT: now, done: false, why: `new setup (${why})` }); saveMem();
       log(`mode: ${why} changed: testing ${roomName(room)} again`);
     }
@@ -2097,9 +2098,10 @@
     const top = (f) => Math.max(0, ...ms.map((m) => perH(x.m[m], f))), all = { ms: 0, g: 0 };
     for (const m of ms) { all.ms += x.m[m].ms; all.g += x.m[m].g || 0; }
     const income = Math.max(cashLine(), perH(all, 'g'));
-    // Zeny short, or nobody left to level: net zeny/h. Otherwise exp/h, each death/h costing 2% on top of its exp.
+    // Zeny short, or nobody left to level: net zeny/h. Otherwise exp/h. The 1% of a level a death takes is in the
+    // measured exp already; 0.3% per death/h on top stands for the risk of a full wipe (2% made one death in a window look like -30%).
     const zeny = zenyShort() || !top('e'), K = Math.max(1, top(zeny ? 'g' : 'e'));
-    const of = (a) => (zeny ? perH(a, 'g') - perH(a, 'c') : perH(a, 'e') * Math.max(0.5, 1 - 0.02 * perH(a, 'd')) - w * K * perH(a, 'c') / income);
+    const of = (a) => (zeny ? perH(a, 'g') - perH(a, 'c') : perH(a, 'e') * Math.max(0.5, 1 - 0.003 * perH(a, 'd')) - w * K * perH(a, 'c') / income);
     return { K, of, s: Object.fromEntries(ms.map((m) => [m, of(x.m[m])])) };
   }
   const openArms = (x) => ARMS.filter((a) => !(x.m[a] || {}).bad && !refused(gameMode(a)) && (a !== 'puxar2' || (altPuller() && !refused('puller'))));
@@ -3054,7 +3056,9 @@
     const busy = () => cfg.features.quests && cfg.features.map && !!dailyPick(mapContext().eligible);
     if (bossRooms) { const b = bossPlan(); if (!b.collect.length && (!b.fight || (busy() && !b.fight.trial))) return; }
     if (!due('bosses', 60000)) return;
-    const h = await openBossQueue(); if (!h) { if (due('bossNoWindow', 600000)) log('boss: the queue window did not open'); await closeModals(); return; }
+    let h = await openBossQueue();
+    if (!h) { await closeModals(); await sleep(600); h = await openBossQueue(); } // right after the map list was open the first press does nothing
+    if (!h) { if (due('bossNoWindow', 600000)) log('boss: the queue window did not open'); await closeModals(); return; }
     bossRooms = {};
     for (const [id, q] of Object.entries(h.mvpRooms)) { const m = h.monstros[q.mvpMonsterId]; if (m && !q.soDaTorre) bossRooms[id] = { mid: q.mvpMonsterId, name: m.name || id, level: m.level || 1, hp: m.hp, atk: m.atk, matk: m.matk, mvp: !!m.isMvp }; }
     const b = bossPlan();
