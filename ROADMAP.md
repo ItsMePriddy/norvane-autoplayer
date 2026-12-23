@@ -8,7 +8,7 @@ Goal: Lv 99, full gear, then rebirth, as fast as possible; then alts to fill the
 - [x] `coverage.js` also checks the 25 Guide pages and every saved setting (58 names open)
 - [x] AGENTS.md, this checklist, old simulations archived, `unverified` tags
 - [x] L2: the real game on a save copy, without the picture (1.2 cores each)
-- [~] L1 against L2 match test: `docs/notes/P0-match-test.md`
+- [x] L1 against L2 match test: same strength (277k and 278k exp/h), mode order not proven. `docs/notes/P0-match-test.md`
 
 ## Phase 1: Full Guide audit (read-only)
 - [x] A1 Hunting: primeiros-passos, cacada, offline, configuracoes, licoes
@@ -22,14 +22,14 @@ Goal: Lv 99, full gear, then rebirth, as fast as possible; then alts to fill the
 ## Phase 1b: Stop the leaks (small releases, one topic each)
 - [ ] F1 Keep a full 10-piece set together; swap to a new set only when it is as complete
 - [ ] F2 Boss safety rule with the tank's DEF, tested boss by boss on L2 (F3: the Lv 80+ MVP for rebirth)
-- [ ] F4 No talents of page III and IV; reserve for rebirth that grows with level
-- [ ] F5 Mercenary only when nobody heals
 - [ ] F6 Wizard rotation always keeps one single-target spell
 - [ ] F7 Enchants: find out why none was bought; stop fixed cast at two 0.5 s slots
+- [ ] F19 Spend spare zeny on exp first: paid Codex exp tiers before talents III and IV (was F4), with a rebirth reserve near Lv 99
 - [ ] F8 Claim attendance every day
+- [ ] F5 Mercenary only when nobody heals
 
 ## Phase 2: Hunting mode that re-tests itself
-- [ ] Re-check the other modes on a timer per map (about 4 min per 2 h; less for one far behind)
+- [ ] Re-check the other modes on a timer per map (about 4 min per 2 h; less for one far behind). Windows of the same mode differ by 11%: add up many windows, call gaps within the noise a tie
 - [ ] New test after a change of levels (5+), skills, build, rotation, gear, enchants, puller, healer, power up or down 10%
 - [ ] Old samples expire; a shortcut from other maps is confirmed on the map
 - [ ] Score on exp/h (zeny/h when short), minus potions and deaths
@@ -75,8 +75,9 @@ Gain = expected effect on reaching 99 and rebirth. "Checked" = confirmed by the 
 | F1 | "Equip best" breaks full sets: 10 of 10 gives about +16% exp and loot per wearer | high | set state on L1; formula by audit | 1b, A3 |
 | F2 | Boss rule compares raw attack with 12% of tank HP, no DEF: skips six MVPs (up to about 70 coins a day) | high | rule in script line 2427 | 1b, A4 |
 | F3 | No Lv 80+ MVP passes that rule, so no rebirth trial; one win is enough, collects count | high | no | 1b, A4 |
-| F4 | Talents page III (750k a level, about +0.2% damage) eat the 7.71M rebirth fees | high | no | 1b, A6 |
-| F5 | Mercenary hired beside the Priest, about 790k zeny a day | high | rule in script `mercWants` | 1b, A4 |
+| F4 | Talents page III (750k a level, about +0.2% damage) come before better exp buys. Rebirth fees (7.71M) are only about 6.5 h of income | medium | income on L1 | 1b (F19), A6 |
+| F5 | Mercenary hired beside the Priest, 33k zeny/h, about 3% of income | low-medium | rule in script `mercWants` | 1b, A4 |
+| F19 | Exp is the limit, not zeny: about 275 h to Lv 99 at the present 46k exp/h per character, with 1.2M zeny/h coming in. Paid Codex exp tiers pay back 4x sooner than A6 assumed (300k/h) | high | exp and income on L1 | 1b, P0 |
 | F6 | Wizard rotation loses single-target spells from about job 35 | high | `MAX_STEPS` = 5 in script | 1b, A2 |
 | F7 | No costume enchant bought although the script plans them; plan overshoots (4 slots, 2 are enough) | high | none worn on L1 | 1b, A3 |
 | F8 | Attendance is never claimed by the script, about 0.8M a month | medium | no code in script | 1b, A6 |

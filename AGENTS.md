@@ -20,12 +20,12 @@ Userscript that plays https://ro-idle.pages.dev/ ("Norvane Idle"). **Resume here
 | Level | Source | May decide |
 |---|---|---|
 | **L1** | The player's real save in the app's browser pane | Everything, final word |
-| **L2** | `lab/l2/run.js`: the real game page, signed out, on a copy of the save | See its grade in `docs/notes/P0-match-test.md` |
+| **L2** | `lab/l2/run.js`: the real game page, signed out, on a copy of the save | Screens parties, builds, gear, bosses (matched L1: 277k and 278k exp/h). **Not** hunting modes. `docs/notes/P0-match-test.md` |
 | **L3** | `lab/eng/`: the engine in Node | Formulas, legality, crashes. **Never** speed, party or skill choices |
 
 * Code and live behaviour outrank the in-game Guide (it says Tower Lv 50; the code says 70).
 * Compare exp/h, net zeny/h, deaths. The kill counter counts double at times: only against itself.
-* Tests alternate A-B-A-B, 3 rounds of 4 min or more. A difference smaller than the spread between rounds is a tie; a tie changes nothing.
+* Tests alternate A-B-A-B, 3 rounds of 4 min or more; windows differ by about 11%, so a 10% gap needs about 20 windows a side. A difference smaller than the spread between rounds is a tie; a tie changes nothing.
 * A choice that rests on old simulations is tagged `unverified`.
 
 ## Commands (run in `lab/`)
