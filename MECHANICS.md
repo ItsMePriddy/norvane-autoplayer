@@ -26,7 +26,7 @@ late talent.
 
 | | Mechanic | State | Game names |
 |---|---|---|---|
-| [x] | Classes, trials, rebirth trial | the rebirth MVP is fought by the player | `iniciarProva` `entregarProva` `entregarArmaDaVocacao` `renascer` `botao-classe` |
+| [x] | Classes, trials, rebirth trial | with `rebirth` on the script runs the whole rebirth, one character at a time, tank and healer last; off (default) it is the player's (docs/notes/P7-rebirth.md) | `iniciarProva` `entregarProva` `entregarArmaDaVocacao` `renascer` `botao-classe` |
 | [x] | Builds, stats, skills, rotation | custom Wizard build; class change window answered | `trocarDeBuild` `guardarBuildPropria` `investirSkillsDaBuild` `botao-status` `botao-skills` |
 | [x] | Character slots | slots over 100k are the player's call | `segundo_personagem` `terceiro_personagem` `quarto_personagem` `quinto_personagem` `sexto_personagem` `buyPartySlot` `comprarVaga` `abrirVagasPeloNivel` `botao-grupo` |
 | [x] | Talents | value per zeny | `talentos` `evoluirTalento` `evoluirTalentoAteOMaximo` `botao-talentos` |
