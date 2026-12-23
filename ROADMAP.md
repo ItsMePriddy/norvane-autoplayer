@@ -51,11 +51,11 @@ Goal: Lv 99, full gear, then rebirth, as fast as possible; then alts to fill the
 - [x] Never interrupt a hunt test, boss fight or Arena
 
 ## Phase 4: Skills, rotations, triggers
-- [ ] Per plan class: skill order, 6 attack slots, minimum targets, support conditions, SP limits
+- [ ] Per plan class: minimum targets. Wizards done; Knight 1 or 2 is a tie (P5-seat); Crusader and Hunter open
 - [x] Boss profile: area skills also on a lone boss. Golden Thief Bug 4 of 4 in 130 s against 3 of 4 in 166 s (v1.21.0, L2; applied on L1)
 - [ ] Dodge, fight back, preferred target
 - [ ] Debuff answers for bosses
-- [ ] `unverified`: NVA Wizard, fixed cast enchants. Then the classes of Phase 5
+- [x] NVA Wizard: the build stays, its rotation changed: +11 to +60% party exp on L2 (v1.24.0, note P4-wizard-rotation). Fixed cast enchants: +15% on L2 (note F7-F8)
 
 ## Phase 5: Party and the road to 99
 - [ ] Screen all 20 classes with tuned rotations at Lv 30, 50, 70, 85, 99 and reborn. `unverified`: the 6-slot plan

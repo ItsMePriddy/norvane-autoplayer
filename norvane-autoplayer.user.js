@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.23.2
+// @version      1.24.0
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.23.2';
+  const VERSION = '1.24.0';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -680,8 +680,9 @@
   const BOLTS = ['mg_firebolt', 'mg_coldbolt', 'mg_lightningbolt'];
   const MOB_ROTATION = {
     mage: [['mg_thunderstorm', 2], ['mg_fireball', 2], ['BOLT', 0]],
-    wizard: [['hw_gravitation', 3], ['wz_stormgust', 2], ['wz_vermilion', 3], ['wz_meteor', 3], ['wz_heavendrive', 2],
-      ['mg_thunderstorm', 2], ['hw_napalmvulcan', 0], ['BOLT', 0], ['wz_jupitel', 0], ['wz_earthspike', 0]],
+    // Measured on the real page (docs/notes/P4-wizard-rotation.md): area spells from one monster on and no Thunderstorm beside
+    // them gave +12% party exp at Job 20, +11% at Job 30 and +60% at Job 50 over waiting for 2-3 monsters.
+    wizard: [['wz_stormgust', 1], ['wz_vermilion', 1], ['wz_meteor', 1], ['wz_heavendrive', 1], ['mg_thunderstorm', 2], ['BOLT', 0]],
     crusader: [['cr_grandcross', 2], ['cr_holycross', 0], ['sw_bash', 0]],
     knight: [['kn_bowlingbash', 2], ['kn_brandishspear', 2], ['sw_bash', 0]],
     priest: [['pr_magnus', 3]],
@@ -701,8 +702,9 @@
     const prof = MOB_ROTATION[m.jobId]; if (!prof || (m.renascido && isSecond(m.jobId))) return null;
     const out = [];
     for (const [id0, min] of prof) {
-      const id = id0 === 'BOLT' ? BOLTS.find((b) => knows(m, b)) : id0;
+      const id = id0 === 'BOLT' ? BOLTS.concat('wz_jupitel').find((b) => knows(m, b)) : id0;
       if (!id || !knows(m, id) || out.some((e) => e.id === id)) continue;
+      if (id === 'mg_thunderstorm' && out.length > 1) continue; // two better area spells are there: it only costs casting time
       out.push({ id, min });
     }
     // Area spells wait for 2-3 monsters, so against a lone one (or a boss) a full list of them would leave only the basic
