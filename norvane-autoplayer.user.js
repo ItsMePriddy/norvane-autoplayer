@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.20.0
+// @version      1.22.0
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.20.0';
+  const VERSION = '1.22.0';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -429,7 +429,7 @@
       const c = free().filter((m) => test(m, pl)).sort(byLevel)[0];
       if (c) { mem.planOf[c.id] = i; used.add(i); changed = true; }
     });
-    fill((m, pl) => m.jobId === pl.second);
+    fill((m, pl) => m.jobId === pl.second || (m.renascido && (m.linhagemDoRenascido || {}).segunda === pl.second));
     fill((m, pl) => m.jobId === pl.first);
     fill((m, pl) => m.jobId !== 'novice' && firstJobOf(m.jobId) === pl.first);
     fill((m) => m.jobId === 'novice');
@@ -491,6 +491,8 @@
   async function taskQuests() {
     for (const b of $$('.missao-no-canto-botao')) {
       if (!visible(b)) continue;
+      // "Turn in" on the Valkyrie's card IS the rebirth: only taskRebirth may press it (and only with the switch on).
+      const card = b.closest && b.closest('.prova-no-canto'); if (card && card.querySelector('img[src*="4_f_valkyrie"]')) continue;
       click(b); lastTurnIn = Date.now(); log('quests: ' + b.textContent.trim());
       // A trial turn-in promotes the character only when its NPC dialog is closed: click through it now.
       await sleep(400); await taskPopups(); await sleep(300);
@@ -504,7 +506,14 @@
     // The window remembers its tab, and the paid "swap" of a daily is a .missao-botao too: only primary buttons claim.
     const tab = async (re) => { const bd = $$('.modal-backdrop').pop(), t = bd && $$('button', bd).find((b) => re.test(b.textContent.trim())); if (t && !/\bativo\b/.test(t.className)) { click(t); await sleep(300); } return !!t; };
     const claim = async () => { for (const b of $$('.primary-button.missao-botao, .passe-tudo')) if (visible(b) && !b.disabled) { click(b); n++; await sleep(200); } };
-    if (await tab(/^(dailies|di[áa]rias)/i)) await claim();
+    if (await tab(/^(dailies|di[áa]rias)/i)) {
+      if (!questHold()) await claim(); else if (due('questHold', 3600000)) log(`quests: dailies wait, pay is x${party().diarias.escala} with a weak member in the field (x${mem.questScale} without)`);
+      const w = dailySwap(), h = w && firstProps('onTrocar', (p) => typeof p.onIrPara === 'function' && p.party);
+      if (h) {
+        const z0 = party().zeny; h.onTrocar(w.o.id); await sleep(300);
+        if (party().zeny < z0) { spent += z0 - party().zeny; log(`quests: swapped a daily no map can finish in 3 h (${fmtN(z0 - party().zeny)} z against ${fmtN(w.pay)} z pay)`); }
+      }
+    }
     if (await tab(/^(pass|passe)\b/i)) await claim();
     // Attendance: today's cell is a button only until it is claimed, so once a day; it costs nothing.
     if (await tab(/^(attendance|presen[çc]a)/i) && click($('button.presenca-casa.hoje'))) { await sleep(300); if (!$('button.presenca-casa.hoje')) log('quests: attendance claimed'); }
@@ -688,7 +697,8 @@
   const MAX_STEPS = 5; // 6 rotation entries, one is kept by the game for the basic attack
   const knows = (m, id) => ((m.skillLevels || {})[id] || 0) > 0;
   function wantedRotation(m) {
-    const prof = MOB_ROTATION[m.jobId]; if (!prof) return null;
+    // A reborn second class keeps the rotation its transcendent build ships (Lord Knight and Paladin: basic attack).
+    const prof = MOB_ROTATION[m.jobId]; if (!prof || (m.renascido && isSecond(m.jobId))) return null;
     const out = [];
     for (const [id0, min] of prof) {
       const id = id0 === 'BOLT' ? BOLTS.find((b) => knows(m, b)) : id0;
@@ -780,6 +790,43 @@
     }
   }
 
+  // Boss rooms can have settings of their own. Hunting keeps area spells for 2-3 monsters, so a lone boss never sees them;
+  // the boss copy is the hunting set-up without minimum targets (L2: Maya 49 s instead of 80-179, Golden Thief Bug 127 s and
+  // 1 death instead of 169 s and 7). Copied afresh before a fight when the hunting set-up has changed since.
+  const bossKey = (o) => JSON.stringify([((o.loadout || {}).rotation || []).map((r) => [r.skillId, r.enabled !== false, r.element || '']), (o.loadout || {}).supportSlots || [], (o.loadout || {}).disabledSkillIds || [], o.autoPotion || {}, o.rest || {}]);
+  const waits = (o) => ((o.loadout || {}).rotation || []).some((r) => r.skillId && ((r.minTargets || 1) > 1 || r.skipIfBasicKills));
+  function bossProfileDiff(m) {
+    const q = m.perfilChefe, mine = (mem.bossProf || {})[m.id];
+    if (q && !mine) return false; // made by the player
+    return q ? waits(q) || bossKey(q) !== bossKey(m) : waits(m);
+  }
+  async function bossProfiles(ms) {
+    const prev = party().activeId; let n = 0;
+    for (const m0 of ms) {
+      const now = () => party().members.find((x) => x.id === m0.id) || m0; if (!bossProfileDiff(now())) continue;
+      if (!n) await closeModals();
+      const gb = $('[data-guia=botao-grupo]'); click(gb && (gb.querySelector('button') || gb));
+      const pw = await waitFor(() => anyModalOpen() && firstProps('onOpenRotacao'), 2500);
+      if (pw) { await sleep(150); firstProps('onOpenRotacao').onOpenRotacao(m0.id); }
+      const W = () => firstProps('onPerfilChefeChange', (p) => p.character && p.character.id === m0.id);
+      if (!pw || !(await waitFor(W, 2500))) { log('boss: combat window did not open for the boss settings'); break; }
+      W().onAbaChange('chefe'); await waitFor(() => W() && W().aba === 'chefe', 1500);
+      if (W() && W().aba === 'chefe') {
+        if (now().perfilChefe) { W().onPerfilChefeChange(false); await sleep(150); }
+        W().onPerfilChefeChange(true); await sleep(200);
+        if (now().perfilChefe) {
+          mem.bossProf = mem.bossProf || {}; mem.bossProf[m0.id] = 1; saveMem();
+          const st = slotsOf({ ...now(), loadout: now().perfilChefe.loadout });
+          for (let i = 0; i < st.length; i++) if (st[i].skillId && ((st[i].minTargets || 1) > 1 || st[i].skipIfBasicKills)) { W().onPatch(i, { minTargets: undefined, skipIfBasicKills: undefined }); await sleep(120); }
+        }
+        W().onAbaChange('cacada'); await waitFor(() => W() && W().aba === 'cacada', 1500);
+      }
+      log(`boss: ${m0.name} (${m0.jobId}) ${bossProfileDiff(now()) ? 'boss settings refused' : 'uses area skills on a lone boss too'}`); n++;
+      await closeModals();
+    }
+    if (n) { await closeModals(); if (prev) await selectMember(prev); }
+  }
+
   // 4. Jobs: Job 10 novice -> first job trial; Job 50 first class -> second class trial; 99/50 -> rebirth trial.
   async function taskJobs() {
     if (anyModalOpen() || userBusy() || $('.npc-fundo') || Date.now() - lastTurnIn < 15000) return;
@@ -788,25 +835,27 @@
       const pl = planFor(m);
       const novReady = m.jobId === 'novice' && m.jobLevel >= 10;
       const secReady = FIRST_JOBS.includes(m.jobId) && m.jobLevel >= 50;
-      const rebirthReady = cfg.features.rebirth && isSecond(m.jobId) && !m.renascido && m.level >= 99 && m.jobLevel >= 50;
+      const rebirthReady = cfg.features.rebirth && (rebirthNext() || {}).id === m.id;
       if (!novReady && !secReady && !rebirthReady) continue;
       if ((novReady || secReady) && !pl) continue; // character outside the plan: the player decides
       if (!due('job:' + m.id, 60000)) continue;
       if (!(await openClassWindow(m))) { log('job: could not open class window for ' + m.name); continue; }
       await sleep(400);
       if (novReady) {
-        const job = (pl && pl.first) || 'swordsman';
+        const line = m.linhagemDoRenascido; // reborn: the same line again, and the game asks for no trial
+        const job = (line && line.primeira) || (pl && pl.first) || 'swordsman';
         const build = pl && pl.b1;
         const e = firstProps('onEscolher', (pp) => pp.character && pp.character.id === m.id) || firstProps('onChangeJob');
-        if (e) { (e.onEscolher || e.onChangeJob)(job, build, true); log(`job: ${m.name} starts the ${job} trial`); }
+        if (e) { (e.onEscolher || e.onChangeJob)(job, build, true); log(`job: ${m.name} ${line ? 'becomes ' + job + ' again (reborn, no trial)' : 'starts the ' + job + ' trial'}`); }
         else log('job: job list not ready for ' + m.name + ' (skill points unspent?)');
       } else if (secReady) {
-        const job = (pl && pl.second) || null;
+        const line = m.linhagemDoRenascido, job = (line && line.segunda) || (pl && pl.second) || null;
         const a = firstProps('onAdvance');
-        if (a && job) { a.onAdvance(job); log(`job: ${m.name} starts the ${job} trial`); }
+        if (a && job) { a.onAdvance(job); log(`job: ${m.name} ${line ? 'becomes ' + job + ' again (reborn, no trial)' : 'starts the ' + job + ' trial'}`); }
       } else if (rebirthReady) {
-        const r = firstProps('onComecarProva');
-        if (r) { r.onComecarProva(); log(`job: ${m.name} starts the rebirth trial (needs an MVP level 80+ kill)`); }
+        const r = firstProps('onComecarProva', (pp) => pp.character && pp.character.id === m.id); // it acts on the character shown
+        if (r) { r.onComecarProva(); log(`rebirth: ${m.name} (${m.jobId} ${m.level}/${m.jobLevel}) starts the trial: one MVP of level ${TRIAL_LV}+ to kill`); }
+        else log(`rebirth: the trial button did not show for ${m.name}`);
       }
       await sleep(400); await taskPopups(); await closeModals();
       return;
@@ -857,6 +906,16 @@
         const x = setOf(e.itemId), it = D.items[e.itemId], key = x.fam + it.slot;
         if (keep.has(e.instanceId) || got.has(key) || x.line !== lineOf(m) || (it.requiredLevel || 1) > m.level + 15 || !(n[x.fam] >= 3 || x.fam >= newest) || (it.slot === 'weapon' && want && it.weaponType !== want)) continue;
         got.add(key); keep.add(e.instanceId);
+      }
+    }
+    // A reborn character climbs back into its old pieces: one of each kind stays, of its two best tiers.
+    for (const m of party().members.filter((q) => q.renascido && q.level < MAX_BASE)) {
+      const line = LINE_OF[(m.linhagemDoRenascido || {}).segunda || m.jobId], mine = bag.filter((e) => setOf(e.itemId).line === line);
+      const best = Math.max(-1, ...mine.map((e) => setOf(e.itemId).fam)), got = new Set();
+      for (const e of mine) {
+        const x = setOf(e.itemId), it = D.items[e.itemId], k = x.fam + it.slot + (it.weaponType || '');
+        if (x.fam < best - 1 || got.has(k)) continue;
+        got.add(k); keep.add(e.instanceId);
       }
     }
     return keep;
@@ -961,6 +1020,49 @@
   const REBIRTH_FEE = 1285000, REBIRTH_SAVE_LV = 97;
   const rebirthHold = () => REBIRTH_FEE * party().members.filter((m) => !m.renascido && m.level >= REBIRTH_SAVE_LV && planOfPeek(m)).length;
   const zenyKeep = () => cfg.zenyReserve + rebirthHold(); // no optional spending goes below this
+  // ---- rebirth (decoded) ----
+  // The trial: one MVP of Lv 80+ killed after it starts (a collected one counts, so does the queue's trial-only
+  // fight). Rebirth resets level, job, skills and stats; zeny, bag and gear stay (what the job may not wear comes off).
+  // The game's one press rebirths EVERY character with a finished trial that the zeny pays for, so only one is started.
+  const TRIAL_ID = 'renascimento', TRIAL_LV = 80, TRIAL_RISK = 0.35, TRIAL_AGAIN = 4 * 3600e3;
+  const onTrial = (m) => !!m.prova && m.prova.classe === TRIAL_ID;
+  function trialDone(m) {
+    const D = data(), k = party().mobKills || {}, base = m.prova.base || {};
+    return !!D && Object.entries(D.monsters).some(([id, x]) => x.isMvp && (x.level || 0) >= TRIAL_LV && (k[id] || 0) > (base[id] || 0));
+  }
+  // A reborn character still on the way back: the others carry it.
+  const climbing = (m) => !!m.renascido && (Math.max(...party().members.map((x) => x.level)) - m.level >= cfg.catchUpGap || !isSecond(m.jobId));
+  const isCore = (pl) => !!pl.tank || pl.second === 'priest';
+  // Who starts a rebirth now: one at a time, five strong ones carry it, tank and healer last. null: nobody.
+  function rebirthNext() {
+    const p = party(), field = fieldMembers(), top = Math.max(...p.members.map((m) => m.level));
+    const planned = p.members.filter((m) => planOfPeek(m));
+    if (p.members.some(onTrial) || planned.some(climbing) || field.some((m) => top - m.level >= cfg.catchUpGap)) return null;
+    const waiting = planned.filter((m) => !m.renascido), others = waiting.some((m) => !isCore(planOfPeek(m)));
+    return waiting.filter((m) => m.jobId === planOfPeek(m).second && m.level >= MAX_BASE && m.jobLevel >= 50 && field.some((f) => f.id === m.id) && !(others && isCore(planOfPeek(m))))
+      .sort((a, b) => mem.planOf[a.id] - mem.planOf[b.id])[0] || null;
+  }
+  async function taskRebirth() {
+    if (!cfg.features.rebirth || anyModalOpen() || userBusy() || $('.npc-fundo')) return;
+    const p = party(), ready = p.members.filter((m) => onTrial(m) && !m.renascido && planOfPeek(m) && m.level >= MAX_BASE && m.jobLevel >= 50 && trialDone(m));
+    if (!ready.length || !due('rebirth', 60000)) return;
+    const m = ready[0], wait = (why) => { if (due('rebirthWait', 3600e3)) log(`rebirth: ${m.name} has finished the trial, waiting: ${why}`); };
+    // Counted over everyone, also characters outside the plan with a trial the player started.
+    if (p.members.filter((q) => onTrial(q) && !q.renascido && trialDone(q)).length > 1 && p.zeny >= 2 * REBIRTH_FEE) return wait('several have finished it and one press would rebirth them all. Yours to press');
+    if (p.members.some(climbing)) return wait('the last reborn character is not back yet');
+    if (p.zeny < REBIRTH_FEE + cfg.zenyReserve) return wait(`the fee and the reserve need ${fmtN(REBIRTH_FEE + cfg.zenyReserve)} zeny`);
+    // The tracker's card carries the turn-in; without it, the quest window has the same button.
+    let h = firstProps('onEntregar', (pp) => pp.party && pp.onFalarPedido);
+    if (!h) { click($('[data-guia=botao-missoes]')); h = await waitFor(() => firstProps('onEntregar', (pp) => pp.party && pp.onFalar), 1500); }
+    if (!h) { await closeModals(); return wait('the turn-in button was not found'); }
+    log(`rebirth: pressing it for ${m.name} (${m.jobId} ${m.level}/${m.jobLevel}), fee ${fmtN(REBIRTH_FEE)} z of ${fmtN(p.zeny)}`);
+    h.onEntregar(m.id); lastTurnIn = Date.now();
+    const now = () => party().members.find((x) => x.id === m.id) || m;
+    for (let i = 0; i < 15 && !now().renascido; i++) { await sleep(300); await taskPopups(); } // it happens when the Valkyrie's dialog closes
+    if (now().renascido) { spent += REBIRTH_FEE; log(`rebirth: ${m.name} is reborn (Lv ${now().level}). The next one starts when this one is within ${cfg.catchUpGap} levels again`); }
+    else log(`rebirth: ${m.name} was not reborn yet (dialog still open, or the game said no)`);
+    await closeModals();
+  }
   const bagCount = (id) => ((party().inventory || []).find((i) => i.itemId === id) || {}).quantity || 0;
 
   // Most any NPC trial or request asks for (decoded). Twice that stays in the bag.
@@ -1516,19 +1618,36 @@
   const CARD_X3 = new Set('drops fabre lunatic mummy poring savage thief_bug_male worm_tail pupa eggring leaf_lunatic desert_wolf_babe roda_frog thief_bug condor spore dancing_dragon solider vocal mastering eclipse vagabond_wolf rideword chonchon'.split(' ').map((x) => x + '_card'));
   const CARD_STATS = { guardian: { str: 1.5, vit: 1.5, agi: 0.5 }, ranger: { dex: 1.5, agi: 1 }, arcane: { int: 1.5, dex: 1 }, devout: { int: 1.5, vit: 1 }, merchant: { str: 1.5, dex: 1, agi: 1 }, shade: { str: 1, agi: 1.5 } };
   // Effects the item table does not list (they sit in the game code): [who, worth].
-  const CARD_EXTRA = { doppelganger_card: ['hit', 15], shecil_card: ['hit', 8], cruiser_card: ['hit', 4], rotar_zairo_card: ['hit', 4], dragon_tail_card: ['ranger', 15], harpy_card: ['arcane', 3], blood_butterfly_card: ['arcane', 12], phen_card: ['arcane', 4], elder_card: ['hit', 5], drake_card: ['hit', 10], thanatos_card: ['hit', 25], baphomet_card: ['hit', 25], white_lady_card: ['devout', 12], horn_card: ['tank', 5], giant_octopus_card: ['tank', 12], hunter_fly_card: ['hit', 3], skeleton_card: ['hit', 2], farmiliar_card: ['hit', 1], requiem_card: ['hit', 3], osiris_card: ['tank', 20] };
+  const CARD_EXTRA = { doppelganger_card: ['hit', 15], shecil_card: ['hit', 8], cruiser_card: ['hit', 4], rotar_zairo_card: ['hit', 4], dragon_tail_card: ['ranger', 15], harpy_card: ['arcane', 3], blood_butterfly_card: ['arcane', 12], phen_card: ['arcane', 4], drake_card: ['hit', 10], thanatos_card: ['hit', 25], baphomet_card: ['hit', 25], white_lady_card: ['devout', 12], horn_card: ['tank', 5], giant_octopus_card: ['tank', 12], hunter_fly_card: ['hit', 3], skeleton_card: ['hit', 2], farmiliar_card: ['hit', 1], requiem_card: ['hit', 3], osiris_card: ['tank', 20] };
   const CARD_MIN = 3, CARD_KEEP = 6; // worth a socket; worth keeping in the bag for a later socket
-  function raceShare(race) { // share of the current map's monsters, with a little weight for maps to come
-    const r = roomsLive && roomsLive[S().progress.roomId], ms = ((r && r.mobIds) || []).map((x) => data().monsters[x]).filter(Boolean);
-    return (ms.length ? 0.7 * ms.filter((x) => x.race === race).length / ms.length : 0) + 0.04;
+  // Also from the game code: damage vs element and vs mini-boss/MVP, shorter skill recharge, exp and loot vs race.
+  const CARD_HUNT = { boitata_card: { el: { Wind: 40, Earth: 40 } }, ktullanux_card: { el: { Fire: 50 } }, mandragora_card: { el: { Wind: 20 } }, santa_poring_card: { el: { Dark: 20 } }, elder_card: { boss: 20 }, mistress_card: { recharge: 15 }, cookie_xmas_card: { exp: { Angel: 10 } }, anopheles_card: { drop: { Insect: 5 } }, gargoyle_card: { drop: { Insect: 10 } }, wraith_card: { drop: { Undead: 10 } } };
+  // Share of the monsters the party hunts with this race or element: the current map counts most, then the maps
+  // measured this day. A little weight is left for maps to come.
+  function huntShare(key, val) {
+    const D = data(), here = S().progress.roomId, now = Date.now(), weight = {}; let all = 0, hit = 0;
+    for (const [id, r] of Object.entries(mem.modes || {})) if (now - (r.t || 0) < MAP_OLD) weight[id] = Math.min(6, r.w || 0);
+    weight[here] = (weight[here] || 0) + 6;
+    for (const [id, w] of Object.entries(weight)) {
+      const ms = (((roomsLive || {})[id] || {}).mobIds || []).map((x) => D.monsters[x]).filter(Boolean); if (!ms.length || !w) continue;
+      all += w; hit += w * ms.filter((x) => x[key] === val).length / ms.length;
+    }
+    return (all ? 0.7 * hit / all : 0) + 0.04;
   }
   function cardValue(m, id) {
     const it = data().items[id], line = lineOf(m), b = it.cardBonuses || {}, k = CARD_X3.has(id) ? 3 : 1, caster = isCaster(m), tank = line === 'guardian', deals = isDealer(m); let v = 0;
     for (const s of ['str', 'agi', 'vit', 'int', 'dex']) v += (b[s] || 0) * k * ((CARD_STATS[line] || {})[s] || 0);
     if (caster) v += ((b.matk || 0) + 1.5 * (b.matkPercent || 0)) * (deals ? 1 : 0.6); else v += (b.atk || 0) * (deals ? 1 : 0.5);
     v += (b.def || 0) * k * (tank ? 1.5 : 0.4) + (b.maxHp || 0) * k / (tank ? 30 : 80) + (b.flee || 0) * k * (tank ? 0.3 : 0.1) + (b.maxSp || 0) * k / 40;
-    if (!caster) for (const [r, x] of Object.entries(it.cardDamageVsRace || {})) v += x * raceShare(r) * (deals ? 1.5 : 0.7);
-    for (const [r, x] of Object.entries(it.cardResistRace || {})) v += x * raceShare(r) * (tank ? 1 : 0.25);
+    // Race, element and boss damage count for magic too.
+    const h = CARD_HUNT[id] || {}, hurt = deals ? 1.5 : 0.7;
+    for (const [r, x] of Object.entries(it.cardDamageVsRace || {})) v += x * huntShare('race', r) * hurt;
+    for (const [q, x] of Object.entries(h.el || {})) v += x * huntShare('element', q) * hurt;
+    for (const [r, x] of Object.entries(it.cardResistRace || {})) v += x * huntShare('race', r) * (tank ? 1 : 0.25);
+    for (const [r, x] of Object.entries(h.exp || {})) v += x * huntShare('race', r) * 2;
+    for (const [r, x] of Object.entries(h.drop || {})) v += x * huntShare('race', r) * 0.5;
+    if (deals) v += (h.boss || 0) * 0.25; // bosses: a small part of the fighting
+    if (caster) v += (h.recharge || 0) * 0.5;
     const e = CARD_EXTRA[id]; if (e && (e[0] === line || (e[0] === 'hit' && deals && !caster) || (e[0] === 'tank' && tank))) v += e[1];
     return v;
   }
@@ -1552,7 +1671,7 @@
     for (const [id, n] of Object.entries(left)) {
       if (locked.includes(id)) continue;
       if (n > 0 && !pasted[id] && !no[id]) out.album.push(id);
-      else if (n > 0 && pasted[id] && best[id] < CARD_KEEP && !Object.values(D.items[id].cardDamageVsRace || {}).some((x) => x >= 20) && !no['r' + id]) out.recycle.push(id);
+      else if (n > 0 && pasted[id] && best[id] < CARD_KEEP && ![...Object.values(D.items[id].cardDamageVsRace || {}), ...Object.values((CARD_HUNT[id] || {}).el || {})].some((x) => x >= 20) && !no['r' + id]) out.recycle.push(id);
     }
     return out;
   }
@@ -1865,11 +1984,11 @@
   // The puller the party would have anyway: the plan's tank, or without lineup the one already chosen.
   function mainPuller() {
     const tank = cfg.features.lineup ? (planSlots().find((s) => s.pl.tank) || {}).m : null;
-    return tank && fieldMembers().some((m) => m.id === tank.id) && tank.jobId !== 'novice' ? tank : fieldMembers().find((m) => m.puxadorEscolhido) || null;
+    return tank && fieldMembers().some((m) => m.id === tank.id) && tank.jobId !== 'novice' && !climbing(tank) ? tank : fieldMembers().find((m) => m.puxadorEscolhido) || null;
   }
   function altPuller() {
     const main = cfg.features.lineup && cfg.features.huntMode && mainPuller(); if (!main) return null;
-    return fieldMembers().filter((m) => m.id !== main.id && ['guardian', 'merchant', 'shade'].includes(lineOf(m))).sort((a, b) => b.maxHp - a.maxHp)[0] || null;
+    return fieldMembers().filter((m) => m.id !== main.id && !climbing(m) && ['guardian', 'merchant', 'shade'].includes(lineOf(m))).sort((a, b) => b.maxHp - a.maxHp)[0] || null;
   }
   // The arm the party is hunting in right now. null: Together anchored on the other puller, not comparable.
   function currentArm() {
@@ -1930,7 +2049,10 @@
     const why = now - x.t > 48 * 3600e3 ? 'not hunted for 2 days' : setupDiff(x.fp, fp);
     // Gear often changes in steps: after one new test, the next waits 30 min (another party does not).
     if (why && (why === 'party' || now - x.fpT >= 30 * 60000 || now - x.t > 48 * 3600e3)) {
-      for (const a of Object.values(x.m)) Object.assign(a, { n: 0, last: 0, old: true, bad: false, at: x.h });
+      // A new skill or piece rarely lifts a mode that was a fifth behind: such a one waits for its timer (2 h of hunting)
+      // instead of costing a window after every change. Another party, puller or healer starts from zero.
+      const small = !/^(party|puller|healer|not hunted)/.test(why), { K, s } = modeScores(x), lead = Math.max(0, ...Object.values(s));
+      for (const [k, a] of Object.entries(x.m)) Object.assign(a, { skip: small && (a.n ? s[k] < lead - 0.2 * K : !!a.skip), n: 0, last: 0, old: true, bad: false, at: x.h });
       Object.assign(x, { t: now, fp, fpT: now, done: false, why: `new setup (${why})` }); saveMem();
       log(`mode: ${why} changed: testing ${roomName(room)} again`);
     }
@@ -1954,9 +2076,9 @@
   function nextTest(x) {
     const arms = openArms(x), { K, s } = modeScores(x), top = Math.max(...arms.filter((a) => armN(x, a)).map((a) => s[a]));
     const far = (a) => armN(x, a) > 0 && s[a] < top - 0.25 * K;
-    const first = arms.filter((a) => a !== 'puxar2' && armN(x, a) < MODE_INIT && !far(a)).sort((a, b) => armN(x, a) - armN(x, b) || (b === x.pick) - (a === x.pick));
+    const first = arms.filter((a) => a !== 'puxar2' && armN(x, a) < MODE_INIT && !far(a) && !(armN(x, a) === 0 && (x.m[a] || {}).skip)).sort((a, b) => armN(x, a) - armN(x, b) || (b === x.pick) - (a === x.pick));
     if (first.length) return { arm: first[0], in: 0, first: true };
-    if (arms.includes('puxar2') && !armN(x, 'puxar2') && arms.includes('puxar') && !far('puxar')) return { arm: 'puxar2', in: 0, first: true };
+    if (arms.includes('puxar2') && !armN(x, 'puxar2') && arms.includes('puxar') && !far('puxar') && !(x.m.puxar || {}).skip) return { arm: 'puxar2', in: 0, first: true };
     let next = null;
     for (const a of arms) {
       if (a === x.pick || a === 'puxar2') continue;
@@ -2586,6 +2708,35 @@
       return a + (hit ? +n || 0 : 0);
     }, 0) - (o.base || 0);
   }
+  // Daily and weekly pay (and kill targets) follow the hunting group's power, x1 per 100, live. A weak carried
+  // member can drop a step: ready ones wait for it to come back, but never past 20:00 (they end at midnight).
+  function questHold() {
+    const s = (party().diarias || {}).escala, lv = fieldMembers().map((m) => m.level); if (!s || lv.length < 2) return false;
+    if (Math.max(...lv) - Math.min(...lv) < cfg.catchUpGap) { if (mem.questScale !== s) { mem.questScale = s; saveMem(); } return false; }
+    return s < (mem.questScale || 0) && new Date(Date.now()).getHours() < 20;
+  }
+  // A map daily no usable map finishes within 3 h is swapped, when its pay is at least 3x the price of the swap.
+  function dailySwap() {
+    const p = party(), d = p.diarias, D = data(); if (!d || !D || !roomsLive || (d.trocasHoje || 0) >= 3) return null;
+    const { eligible } = mapContext(); if (eligible.length < 3) return null; // too little known to call one unreachable
+    const cost = Math.max(2500, 500 * (p.nivelMaisAlto || Math.max(...p.members.map((m) => m.level))));
+    if (p.zeny - cost < zenyKeep()) return null;
+    const perH = Math.max(2000, rates().kills || 6000);
+    const week = (d.semanais || []).find((o) => o.tipo === 'diarias' && !o.entregue), share = week ? ((week.premio || {}).zeny || 0) / (week.alvo || 12) : 0;
+    for (const o of d.lista || []) {
+      const rem = (o.alvo || 0) - dailyHave(o), pay = ((o.premio || {}).zeny || 0) + share;
+      if (o.entregue || !DAILY_MAP.includes(o.tipo) || rem <= 0 || pay < 3 * cost) continue;
+      if (!eligible.some((r) => rem / (perH * dailyShare(o, r)) <= 3)) return { o, cost, pay };
+    }
+    return null;
+  }
+  // Part of a map's kills (or drops per kill) that count for a daily.
+  function dailyShare(o, r) {
+    const D = data(), ms = (((roomsLive[r.id] || {}).mobIds) || []).map((id) => D.monsters[id]).filter(Boolean); if (!ms.length) return 0;
+    if (o.tipo === 'mapa') return r.id === o.chave ? 1 : 0;
+    if (o.tipo === 'coleta') return ms.reduce((a, m) => a + (m.drops || []).filter((x) => x.itemId === o.chave).reduce((q, x) => q + (x.dropRate || 0) * ((x.minQty || 1) + (x.maxQty || 1)) / 2, 0), 0) / ms.length;
+    return ms.filter((m) => (o.tipo === 'raca' ? m.race : m.element) === o.chave).length / ms.length;
+  }
   function dailyPick(eligible) {
     const d = party().diarias, D = data(); if (!d || !D || !roomsLive) return null;
     const perH = Math.max(2000, Math.min(6000, rates().kills || 2500));
@@ -2595,10 +2746,7 @@
       if (o.entregue || !DAILY_MAP.includes(o.tipo)) continue;
       const rem = (o.alvo || 0) - dailyHave(o); if (rem <= 0) continue; // done: the quest task hands it in
       for (const r of eligible) {
-        const ms = (((roomsLive[r.id] || {}).mobIds) || []).map((id) => D.monsters[id]).filter(Boolean); if (!ms.length) continue;
-        const f = o.tipo === 'mapa' ? (r.id === o.chave ? 1 : 0)
-          : o.tipo === 'coleta' ? ms.reduce((a, m) => a + (m.drops || []).filter((x) => x.itemId === o.chave).reduce((q, x) => q + (x.dropRate || 0) * ((x.minQty || 1) + (x.maxQty || 1)) / 2, 0), 0) / ms.length
-            : ms.filter((m) => (o.tipo === 'raca' ? m.race : m.element) === o.chave).length / ms.length;
+        const f = dailyShare(o, r);
         if (!f) continue;
         const hours = rem / (perH * f), pay = ((o.premio || {}).zeny || 0) + share;
         if (hours > 3 || pay / hours < 60000) continue;
@@ -2613,6 +2761,13 @@
   // at most one visit an hour (lab/eng/noise-map.js: about 8 min of exp lost a day).
   const MAP_NEAR = 0.8, MAP_WINDOWS = 2, MAP_VISIT = 30 * 60000, MAP_PACE = 3600e3, MAP_MOVE = 2 / 60; // 2 min to change maps
   const mapText = (x) => `${roomName(x.id)} ${fmtN(x.m.exp)}/h`;
+  // A Codex tier with nothing left to pay (tier 1, or already bought) that still needs drops from this map.
+  function freeTier(id) {
+    const D = data(), r = (roomsLive || {})[id];
+    if (!D || !r || !r.mobIds || !cfg.features.codex || !codexSnap || codexSnap.locked) return null;
+    const t = codexTiers(party(), r, D.monsters, D.items).find((x) => !x.done);
+    return t && t.open && t.itens.some((x) => x.pede - x.entregue > bagCount(x.itemId)) ? t : null;
+  }
   function expPick(pool, lvAvg) {
     // Highest EXP-tagged map we qualify for (falls back to the highest map): the guess while nothing is measured.
     const l = pool.slice().sort((x, y) => (y.exp - x.exp) || (y.lv - x.lv)), top = l.filter((r) => r.lv <= lvAvg + 1)[0] || l[0];
@@ -2648,6 +2803,11 @@
     // Stay unless another map is ahead by more than the windows can tell apart, the walk included.
     const at = got.includes(here) ? here : null;
     const pick = !at ? best : got.find((x) => x !== at && x.m.exp * (1 - MAP_MOVE) - at.m.exp > MODE_NOISE * Math.sqrt(1 / at.m.n + 1 / x.m.n) * best.m.exp) || at;
+    // Its exp bonus stays for good: fill it on a map at most 10% behind the best.
+    if (!freeTier(pick.id)) {
+      const open = got.filter((x) => x.m.exp >= 0.9 * best.m.exp && freeTier(x.id)), c = open.includes(at) ? at : open[0];
+      if (c) return { room: c.id, why: `codex: ${mapText(c)} measured, tier ${freeTier(c.id).u} needs only drops (+${freeTier(c.id).bonus}% exp for good)` };
+    }
     const next = got.find((x) => x !== pick), guess = all.filter((x) => !got.includes(x) && x.id !== pick.id).sort((a, b) => b.e - a.e)[0];
     return { room: pick.id, why: `exp: ${mapText(pick)} measured${next ? `, next ${mapText(next)}` : guess && guess.e ? `, next ${roomName(guess.id)} ~${fmtN(guess.e)}/h guessed` : ''}` };
   }
@@ -2765,22 +2925,34 @@
     if (!bossRooms || !(p.abertos || []).includes('miniboss')) return out;
     const t = Date.now() / 1000, top = Math.max(...p.members.map((m) => m.level)), cd = p.mvpCooldowns || {}, won = p.vitoriasNosChefes || {};
     const tank = fieldMembers().reduce((a, m) => ((m.maxHp || 0) > (a.maxHp || 0) ? m : a), {}); const dps = mem.dps || 0; const healer = hasHealer(fieldMembers());
-    const fee = 500 * fieldMembers().reduce((a, m) => a + (m.level || 1), 0), cands = [];
+    const fee = 500 * fieldMembers().reduce((a, m) => a + (m.level || 1), 0), cands = [], trials = [];
+    const trial = cfg.features.rebirth && p.members.some((m) => onTrial(m) && !trialDone(m));
     for (const [id, b] of Object.entries(bossRooms)) {
       if (b.level - 3 > top || (b.mvp && !(p.abertos || []).includes('mvp'))) continue;
-      const wait = (cd[id] || 0) - t;
-      if (won[id] !== undefined) { if (wait <= 0) out.collect.push(id); else out.next = out.next ? Math.min(out.next, wait) : wait; continue; }
+      const wait = (cd[id] || 0) - t, forTrial = trial && b.mvp && b.level >= TRIAL_LV, beaten = won[id] !== undefined;
+      if (beaten && wait <= 0) { out.collect.push(id); continue; } // collecting counts for the trial too
+      if (beaten) { out.next = out.next ? Math.min(out.next, wait) : wait; if (!forTrial) continue; }
       const lost = (mem.bossLost || {})[id];
-      if (wait > 0 || (lost && !(lost.power && partyPower() >= lost.power * 1.12) && !(top >= lost.top + 3))) continue;
+      if (lost && !(lost.power && partyPower() >= lost.power * 1.12) && !(top >= lost.top + 3) && !(forTrial && Date.now() - (lost.t || 0) > TRIAL_AGAIN)) continue;
+      if (wait > 0 && !forTrial) continue;
       // Measured on the real page (docs/notes/F2-boss-rule.md), hit as a share of the biggest HP bar: up to 8% nobody died;
       // 10-20% was won 6 of 8 times, mostly with one death (1% of a level). One win means its loot every few hours without a
       // fight, a loss costs about 8 min, so those get one try an hour once no safe boss is left. Without a healer: half.
       // A full wipe also takes 500 zeny per level of the whole party: harder ones wait until that is under a fifth of the zeny.
       const hit = bossHit(b, tank), risk = hit / (tank.maxHp || 1) * (healer ? 1 : 2);
-      if (!dps || b.hp / dps > 480 || risk > 0.21 || (risk > 0.08 && (Date.now() - (mem.bossTryAt || 0) < 3600e3 || p.zeny < fee * 5))) continue;
-      cands.push({ id, secs: Math.round(b.hp / dps), danger: hit * b.hp, risky: risk > 0.08 });
+      // The trial's own MVP may be harder, but never when a full wipe costs over a fifth of the zeny. A cooling one
+      // is fought "for the trial only" (no loot, no cooldown).
+      if (!dps || b.hp / dps > 480 || risk > (forTrial ? TRIAL_RISK : 0.21)) continue;
+      if (forTrial ? p.zeny < fee * 5 || (!beaten && risk > 0.08 && Date.now() - (mem.bossTryAt || 0) < 3600e3) : risk > 0.08 && (Date.now() - (mem.bossTryAt || 0) < 3600e3 || p.zeny < fee * 5)) continue;
+      const c = { id, secs: Math.round(b.hp / dps), danger: hit * b.hp, risky: risk > 0.08 && !beaten };
+      if (forTrial) trials.push({ ...c, trial: true, quiet: wait > 0, beaten }); else cands.push(c);
     }
     out.fight = cands.sort((a, b) => a.risky - b.risky || a.danger - b.danger)[0] || null;
+    if (trial) {
+      const counts = (id) => bossRooms[id].mvp && bossRooms[id].level >= TRIAL_LV;
+      out.collect.sort((a, b) => counts(b) - counts(a)); // the queue takes five: the trial's go first
+      if (!out.collect.some(counts) && trials.length) out.fight = trials.sort((a, b) => b.beaten - a.beaten || a.danger - b.danger)[0]; // easiest first
+    }
     return out;
   }
   // Narrow windows drop the menus and show plain "Change / Treasures / Queue" buttons beside the map instead.
@@ -2796,9 +2968,9 @@
   async function bossSettled() { // the last fight ended: note a loss so it is not repeated at the same strength, go back to hunting
     const f = mem.bossFight; if (!f || inBossRoom() || party().filaDeChefes) return;
     if (Date.now() - f.t < 8000) return; // still travelling there
-    delete mem.bossFight; const won = (party().vitoriasNosChefes || {})[f.id] !== undefined; const name = (bossRooms && bossRooms[f.id] || {}).name || f.id;
+    delete mem.bossFight; const won = f.mid ? ((party().mobKills || {})[f.mid] || 0) > f.k : (party().vitoriasNosChefes || {})[f.id] !== undefined; const name = (bossRooms && bossRooms[f.id] || {}).name || f.id;
     if (won) { if (mem.bossLost) delete mem.bossLost[f.id]; log(`boss: beat ${name} in ${Math.round((Date.now() - f.t) / 1000)} s. From now on its loot is collected without a fight`); }
-    else { const top = Math.max(...party().members.map((m) => m.level)); (mem.bossLost = mem.bossLost || {})[f.id] = { power: partyPower(), top }; log(`boss: lost to ${name}; next try at ${partyPower() ? Math.ceil(partyPower() * 1.12) + ' power or ' : ''}top level ${top + 3}`); }
+    else { const top = Math.max(...party().members.map((m) => m.level)); (mem.bossLost = mem.bossLost || {})[f.id] = { power: partyPower(), top, t: Date.now() }; log(`boss: lost to ${name}; next try at ${partyPower() ? Math.ceil(partyPower() * 1.12) + ' power or ' : ''}top level ${top + 3}`); }
     saveMem();
     if (f.from && phase() === 'town' && !cfg.features.map && !(await goToRoom(f.from))) log('boss: could not go back to the hunting map'); // the map task does this when it is on
   }
@@ -2830,14 +3002,22 @@
     const dps = partyDps(); if (dps) mem.dps = dps;
     // Dailies pay more than a first boss win and end at the daily reset: new fights wait for them.
     const busy = () => cfg.features.quests && cfg.features.map && !!dailyPick(mapContext().eligible);
-    if (bossRooms) { const b = bossPlan(); if (!b.collect.length && (!b.fight || busy())) return; }
+    if (bossRooms) { const b = bossPlan(); if (!b.collect.length && (!b.fight || (busy() && !b.fight.trial))) return; }
     if (!due('bosses', 60000)) return;
     const h = await openBossQueue(); if (!h) { if (due('bossNoWindow', 600000)) log('boss: the queue window did not open'); await closeModals(); return; }
     bossRooms = {};
-    for (const [id, q] of Object.entries(h.mvpRooms)) { const m = h.monstros[q.mvpMonsterId]; if (m && !q.soDaTorre) bossRooms[id] = { name: m.name || id, level: m.level || 1, hp: m.hp, atk: m.atk, matk: m.matk, mvp: !!m.isMvp }; }
+    for (const [id, q] of Object.entries(h.mvpRooms)) { const m = h.monstros[q.mvpMonsterId]; if (m && !q.soDaTorre) bossRooms[id] = { mid: q.mvpMonsterId, name: m.name || id, level: m.level || 1, hp: m.hp, atk: m.atk, matk: m.matk, mvp: !!m.isMvp }; }
     const b = bossPlan();
     if (b.collect.length) { b.collect.splice(5); /* the queue holds 5 */ h.onCacar(b.collect, false); log(`boss: collecting ${b.collect.map((id) => bossRooms[id].name).join(', ')} while hunting`); }
-    else if (b.fight && !busy()) { const p0room = S().progress.roomId; mem.bossFight = { id: b.fight.id, t: Date.now(), from: p0room }; if (b.fight.risky) mem.bossTryAt = Date.now(); saveMem(); h.onCacar([b.fight.id], false); log(`boss: fighting ${bossRooms[b.fight.id].name} (about ${b.fight.secs} s${b.fight.risky ? ', a harder one: one try' : ''})`); }
+    else if (b.fight && (b.fight.trial || !busy()) && cfg.features.skills && fieldMembers().some(bossProfileDiff) && due('bossProf', 600000)) { await bossProfiles(fieldMembers()); delete lastRun.bosses; return; } // then the fight
+    else if (b.fight && (b.fight.trial || !busy())) {
+      const f = b.fight, mid = f.trial ? bossRooms[f.id].mid : undefined;
+      if (f.quiet && !h.onLutarPelaProva) return void (await closeModals());
+      mem.bossFight = { id: f.id, t: Date.now(), from: S().progress.roomId, ...(mid ? { mid, k: (party().mobKills || {})[mid] || 0 } : {}) };
+      if (f.risky) mem.bossTryAt = Date.now(); saveMem();
+      if (f.quiet) h.onLutarPelaProva(f.id); else h.onCacar([f.id], false);
+      log(`${f.trial ? 'rebirth: trial fight, ' : 'boss: fighting '}${bossRooms[f.id].name} (about ${f.secs} s${f.quiet ? ', for the trial only: no loot, no cooldown' : ''}${f.risky ? ', a harder one: one try' : ''})`);
+    }
     await sleep(300);
     if (anyModalOpen() && !inBossRoom()) await closeModals();
   }
@@ -3103,6 +3283,7 @@
       doing = 'class change build'; if (F.builds) await taskBuildPopup();
       doing = 'quests'; if (F.quests) await taskQuests();
       doing = 'job changes'; if (F.jobs) await taskJobs();
+      doing = 'rebirth'; if (F.rebirth) await taskRebirth();
       doing = 'builds'; if (F.builds) await taskBuilds();
       doing = 'skill settings'; if (F.skills) await taskSkills();
       doing = 'equipment'; if (F.equip) await taskEquip();
@@ -3265,10 +3446,10 @@
     const toLv = (n) => (m.level >= n ? 0 : etaMs(expTo(bt, m.level, m.exp, n), r.base));
     const toJob = (n) => (m.jobLevel >= n ? 0 : etaMs(expTo(jt, m.jobLevel, m.jobExp, n), r.job));
     let next;
-    if (m.prova) next = { text: `${title(m.prova.classe)} trial running (see objectives)`, eta: null };
+    if (m.prova) next = { text: onTrial(m) ? `Rebirth trial: kill one MVP Lv ${TRIAL_LV}+` : `${title(m.prova.classe)} trial running (see objectives)`, eta: null };
     else if (m.jobId === 'novice') next = { text: pl ? `Job 10 → ${title(pl.first)} trial` : 'Job 10 → job change (not in plan: yours)', eta: toJob(10) };
     else if (FIRST_JOBS.includes(m.jobId)) next = { text: pl ? `Job 50 → ${title(pl.second)} trial` : 'Job 50 → 2nd class (not in plan: yours)', eta: toJob(50) };
-    else if (!m.renascido) next = { text: 'Lv 99 + Job 50 → rebirth trial (MVP Lv 80+ kill: yours)', eta: maxEta(toLv(MAX_BASE), toJob(50)) };
+    else if (!m.renascido) next = { text: `Lv 99 + Job 50 → rebirth trial${cfg.features.rebirth ? '' : ' (switch off: yours)'}`, eta: maxEta(toLv(MAX_BASE), toJob(50)) };
     else next = { text: `Lv ${MAX_BASE} / Job ${mj} (max)`, eta: maxEta(toLv(MAX_BASE), toJob(mj)) };
     return {
       m, pl, r, next, gear: gearOf(m), maxJob: mj, toLv, toJob,
@@ -3305,11 +3486,12 @@
     const p = party(); const st = S(); const cur = st.progress.roomId;
     for (const m of p.members) {
       const pl = planOfPeek(m);
+      if (onTrial(m)) { out.push({ eta: null, text: `${esc(m.name)}: rebirth trial; ${F.rebirth ? 'the script fights the MVP and presses the rebirth' : 'turning it in rebirths the character: yours to press'}` }); continue; }
       if (m.prova) { out.push({ eta: null, text: `${esc(m.name)}: ${title(m.prova.classe)} trial; turned in as soon as the tracker shows it done` }); continue; }
       if (F.jobs) {
         if (m.jobId === 'novice' && m.jobLevel >= 10) out.push({ eta: 0, text: pl ? `Start ${title(pl.first)} trial for ${esc(m.name)}` : `${esc(m.name)} can change job (not in plan: yours)` });
         else if (FIRST_JOBS.includes(m.jobId) && m.jobLevel >= 50) out.push({ eta: 0, text: pl ? `Start ${title(pl.second)} trial for ${esc(m.name)}` : `${esc(m.name)} can take a 2nd class (yours)` });
-        else if (isSecond(m.jobId) && !m.renascido && m.level >= 99 && m.jobLevel >= 50) out.push({ eta: 0, text: F.rebirth ? `Start rebirth trial for ${esc(m.name)} (you fight the MVP)` : `${esc(m.name)} can take the rebirth trial: switch on "rebirth" in Settings or start it yourself` });
+        else if (isSecond(m.jobId) && !m.renascido && m.level >= 99 && m.jobLevel >= 50) out.push({ eta: 0, text: F.rebirth ? ((rebirthNext() || {}).id === m.id ? `Start rebirth trial for ${esc(m.name)}` : `${esc(m.name)} waits for its turn to be reborn (one at a time)`) : `${esc(m.name)} can take the rebirth trial: switch on "rebirth" in Settings or start it yourself` });
       }
       if (F.builds && m.escolhaDeBuildPendente) out.push({ eta: 0, text: `Pick a build for ${esc(m.name)}` });
     }
@@ -3408,7 +3590,7 @@
     popups: 'Click through NPC dialogs, promotion scenes, tutorial tips',
     quests: 'Start/claim quests, turn in trials, dailies and requests; hunts where an open daily finishes fastest (dailies pay 100-260k zeny, 12 a week pay millions)',
     jobs: 'Start class trials at Job 10 / 50',
-    rebirth: 'Start the rebirth trial at Lv 99 / Job 50. Off until you switch it on: a rebirth cannot be undone',
+    rebirth: 'Rebirth at Lv 99 / Job 50: trial, MVP fight and the rebirth itself, one character at a time, tank and healer last. Off until you switch it on: a rebirth cannot be undone',
     skills: 'Set each fighter\'s rotation for mobbing: big AoE first and only on 2-3+ monsters, cheap single-target filler last, priority mode; keep Fire Wall / Provoke / Kyrie / Magnificat... in support slots',
     builds: "Keep plan characters on the plan's build; the build sets stats, skills and rotation (free to Lv 20 and once after, then Lv × 3,000 z). Wizards get a custom build with a better skill order when the swap costs nothing extra; custom builds you made are never touched",
     equip: '"Equip best" on every character every 90 s',
