@@ -23,10 +23,10 @@ Goal: Lv 99, full gear, then rebirth, as fast as possible; then alts to fill the
 - [x] F1 Keep a full 10-piece set together, unless it costs a damage dealer the better weapon tier (v1.18.1, L1, note F1)
 - [x] F2 + F17 Boss rule from 11 real fights: safe ones first, harder ones one try an hour, retry at +3 levels, leave after 10 min (v1.18.2, note F2)
 - [ ] F3 Lv 80+ MVP for the rebirth trial: Lady Tanee was not won on L2 (gate Lv 77), two wipes at 200k zeny each
-- [ ] F6 Wizard rotation always keeps one single-target spell
-- [ ] F7 Enchants: find out why none was bought; stop fixed cast at two 0.5 s slots
+- [x] F6 Wizard rotation always keeps one single-target spell; same spells on both, order makes no difference (v1.18.3, note F6)
+- [x] F7 Enchants: bought again; one fixed-cast slot per Wizard = +15% exp on L2 (v1.18.3, note F7-F8)
 - [ ] F19 Spend spare zeny on exp first: paid Codex exp tiers before talents III and IV (was F4), with a rebirth reserve near Lv 99
-- [ ] F8 Claim attendance every day
+- [x] F8 Claim attendance every day (v1.18.3)
 - [ ] F5 Mercenary only when nobody heals
 
 ## Phase 2: Hunting mode that re-tests itself

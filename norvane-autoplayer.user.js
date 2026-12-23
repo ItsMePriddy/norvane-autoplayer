@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.18.2
+// @version      1.18.3
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.18.2';
+  const VERSION = '1.18.3';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -1351,13 +1351,13 @@
 
   // ---- Costume enchants and MVP coins (decoded, measured in the engine) ----
   // A slot (head, eyes, mouth, back) with any costume on carries one enchant. A roll costs highest level² x 30
-  // zeny and shows 3 of 10 types; the first roll of the account is free. Only "fixed cast" (0.1-0.5 s) on Wizards
-  // moved the kill count: about +8% / +20% / +23% for one / three / four slots on both, on maps Lv 62-73 (measured
-  // without the set bonus: with 7 set pieces two 0.5 s slots already remove all fixed cast, docs/notes/A3.md). Magic attack,
+  // zeny and shows 3 of 10 types; the first roll of the account is free. Only "fixed cast" (0.1-0.5 s) on Wizards is
+  // worth it: one 0.5 s slot on both brought +15% exp/h on the real page (4 runs each, note F7-F8), a second slot nothing
+  // more, since the 7-piece set bonus already takes most of the fixed cast. In the engine magic attack,
   // cast %, defense ignored, and attack speed on the others stayed within noise, so nothing is spent on them.
   // Coins: 12 raise an enchant to its maximum, 12 buy a random back costume (that slot has no cheap ones). The
   // 6-coin weapon affix measured +0-4%, so it only gets what is left over.
-  const ENCH_WANT = 'conjuracao_fixa', ENCH_MAX = 0.5, ENCH_PRICE = 12, CAPE_PRICE = 12, ENCH_COUNT = 2; // fixed-cast slots per caster
+  const ENCH_WANT = 'conjuracao_fixa', ENCH_MAX = 0.5, ENCH_PRICE = 12, CAPE_PRICE = 12, ENCH_COUNT = 1; // fixed-cast slots per caster
   const PLAIN = { topo: ['orelha_de_gato', 'chapeu_de_poring', 'gorro_de_natal', 'girassol', 'antenas_verdes', 'laco_grande', 'orelha_de_coelho'], meio: ['oculos_escuros', 'oculos_de_gatinho', 'orelhas_de_elfo', 'monoculo', 'orelhas_de_anjo', 'tapa_olho'], baixo: ['flor_romantica', 'folha_romantica', 'cigarro', 'bigode', 'sino_de_gato', 'torrada_crocante'] };
   const CAPES = { '2026-09': 'asas_do_aniversario aquario_do_galapago asas_do_sol asas_do_primeiro_lugar asas_do_segundo_lugar ursinho_noel asas_de_anjo_esvoacantes asas_de_baldur asas_sombrias capa_de_laco'.split(' '), '2026-10': 'foice_de_baphomet foice_sombria manto_do_dark_lord asas_de_aranha sexto_sentido_satanico praga_da_valquiria magnus_dominus halo_violeta asas_misticas manto_rubro_do_cajado'.split(' '), '2026-11': 'bolsa_do_gato_aventureiro bolsa_do_filir bolsa_de_baby_shark angeling_gigante tubarao_gigante labrys asas_de_leticia pena_de_papilio mochila_da_planta prancha_de_surfe'.split(' '), '2026-12': 'caudas_da_raposa_branca boneca_de_gato_branca coelhao bolsa_de_gato_preto bolsa_de_laco bolsa_do_coracao bolsa_de_urso leque_do_unicornio espada_de_tris bolsa_do_garm_bebe'.split(' ') };
   const ALBUM_CAPES = ['espada_de_thanatos', 'livro_magico_gigante', 'asas_de_corvo'];
