@@ -18,7 +18,7 @@
 * L2 (`lab/l2/c-mode.js`, script copy with short timers from `lab/l2/mode-copy.js`, 30-s windows): initial test then pick; 90-s timer re-tests of Spread and Puller, then back to the pick; a rotation skill switched off in the page: `rotation changed`, all three measured again; every mode and puller line appears only after the game's state showed it. One run found a re-test cutting off another's window (fixed: most overdue first; re-run clean). Its speeds are not evidence.
 
 ## Decision
-* Score: fielded base exp/h; zeny short (or all maxed): net zeny/h. Minus potion cost and 2% per death/h, as before.
+* Score: fielded base exp/h; zeny short (or all maxed): net zeny/h. Minus potion cost and 0.3% per death/h (v1.25.1; was 2%).
 * A window with a quest hand-in (game counters, or a tracker button the script clicked) is thrown away.
 * Windows add up per map, last 12 or so. Switch only if ahead by more than 11% x sqrt(1/n1 + 1/n2); else tie. 10 min hold.
 * Each other mode: one window per 2 h of hunting on that map; over 25% behind: 6 h; its last window beat the choice: 30 min.
@@ -33,3 +33,8 @@
 * A player turning in a trial or NPC request by hand is not counted by the game counters used; that lump would inflate one window.
 * Enchants other than fixed cast, and cards, are not in the setup fingerprint.
 * Whether the other puller is ever better is untested in the real game.
+
+## v1.25.1, from 90 min on L1
+* Three gear changes in 90 min each restarted the 2 h timer of the skipped modes too: a timed re-test could never come. Skipped modes now keep their timer. Party, puller, healer changes still restart everything.
+* A death costs 1% of a level (`dae`), about 0.1% of an hour's exp here, already inside the measured exp. At 2% per death/h one death in a 4-min window looked like -30%, so Puller (1.19-1.25M) counted as close to Spread (1.53-1.82M) and was measured again after each gear change: about a third of the time.
+* After a gear change only modes within 15% are measured again (skills, rotation, weapon: 20%). `simmode2.js`: 5 h with new gear every 35 min = 2 timed Puller windows, 14 min; old script 0.
