@@ -129,7 +129,7 @@ What the script does to your roster (features `lineup`, `create`, `builds`):
 1. Matches characters to plan slots by class, highest level first.
 2. Creates missing plan characters, one at a time. It never deletes a character.
 3. Fills the field in plan order and benches characters outside the plan when a plan character needs the seat.
-4. Moves plan characters to the plan build. Free up to Lv 20 and once after that, then Lv × 1,500 zeny, never below the zeny reserve.
+4. Moves plan characters to the plan build. Free up to Lv 20 and once after that, then Lv × 3,000 zeny, never below the zeny reserve.
 
 ## Skill settings for mobbing (feature `skills`, v1.4)
 
@@ -153,6 +153,26 @@ What the script sets (only learned skills, in this order):
 The Plan tab shows each character's rotation and whether it matches.
 
 **Correction to v1.0's claim:** I said doubling a class line makes sets finish twice as fast. The code says otherwise: each kill on a map has a fixed 3.2% chance (1.6% × the map's 2 lines) to drop a set piece, and the piece goes to a line someone in the party has. Two characters on one line *share* those drops. What matters is that the party has at least one of the map's two lines; the map picker already does this.
+
+## Custom builds (game 1.0.14, script v1.16.0)
+
+The game has two custom build slots per character: stats and skills in order, followed by its auto leveling. Decoded:
+* Saving our active build again with the **same stats** is free (new skill order, unspent points only). Changed stats are a full build swap.
+* A full swap costs **Lv x 3,000 zeny** (Lv x 1,500 for stats, the same for skills; a reset gift pays one half). Free up to Lv 20 and once after. Notes before v1.16.0 said Lv x 1,500: wrong.
+* A custom build stays on through a class change; rebirth clears it.
+* It loses what the game ties to a preset's id: the full-support behaviour (`acolyte_suporte`, `priest_b`) and the weapon type "equip best" picks (sword classes). A copy of a preset otherwise plays the same.
+
+Skill orders run through the engine (game 1.0.15, plan party, Spread):
+
+| Class | Orders tried | Result |
+|---|---|---|
+| Mage, Archer (Lv 22, 30, 40) | 3 each | nothing better than the preset; two Archer orders worse at Lv 22 |
+| Hunter (falcon first), Crusader (Auto Guard) (Lv 55, 63, 72) | 2 and 1 | within noise |
+| **Wizard, Lv 72** | Storm Gust > Heaven's Drive > Lord of Vermilion > Meteor 10 | **+9% kills/h, +10% net zeny** (20 runs each); no difference at Lv 55-63 (5 runs) or finished at Lv 82 / Job 50 (24 runs) |
+
+5 runs per case are not enough: a build identical to the preset once scored +20%. Use 20.
+
+What the script does: Wizards get the custom build "NVA Wizard" (stats of `wizard_b`) instead of `wizard_b`, in an empty slot. After a promotion it takes the place of the usual free swap. A Wizard already on `wizard_b` switches only when that is free: the gain is limited to the climb around Lv 72. Everyone else stays on presets. Custom builds you made are never changed, replaced or overwritten.
 
 ## Mercenary healer (decoded)
 

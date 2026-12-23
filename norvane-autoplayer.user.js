@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.15.1
+// @version      1.16.0
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.15.1';
+  const VERSION = '1.16.0';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -489,9 +489,57 @@
   }
 
   const key = (m) => m.jobId + (m.renascido ? '+T' : '');
-  // Build change price (decoded): free up to Lv 20 and once after that; then Lv x 1,500 zeny
-  // (a "reset" gift is used first when the player has one).
-  const buildSwapCost = (m) => (m.level <= 20 || !m.trocaGratisUsada || ((party().presentes || {}).resets || 0) > 0 ? 0 : m.level * 1500);
+  // Build change price (decoded): free up to Lv 20 and once after that; then Lv x 1,500 zeny for the stats
+  // and the same again for the skills. Each "reset" gift pays one of the two.
+  const buildSwapCost = (m) => (m.level <= 20 || !m.trocaGratisUsada ? 0 : Math.max(0, 2 - ((party().presentes || {}).resets || 0)) * m.level * 1500);
+  // Custom builds (game 1.0.14: two slots per character, stats and skills in order). Only where one beat the
+  // game's preset in the engine; every other order tried was within noise (STRATEGY.md, "Custom builds").
+  // Key = the preset it replaces: stats are copied from that preset, only the skill order is ours.
+  // Not for Acolyte / Priest: the game ties their full-support behaviour to the preset's id.
+  // Not for sword classes: "equip best" picks the weapon type from the preset.
+  const CUSTOM_BUILDS = {
+    wizard_b: { name: 'NVA Wizard', skills: [
+      // first 49 points: same as the preset (they hold what the big spells require)
+      ['mg_firebolt', 4], ['mg_coldbolt', 5], ['mg_lightningbolt', 4], ['mg_fireball', 10], ['mg_sight', 1], ['mg_firewall', 10], ['mg_thunderstorm', 10],
+      ['mg_srecovery', 2], ['mg_napalmbeat', 1], ['mg_frostdiver', 1], ['mg_stonecurse', 1],
+      // Wizard points: Heaven's Drive before Lord of Vermilion, and Meteor to 10 instead of Jupitel Thunder
+      ['wz_jupitel', 3], ['wz_stormgust', 10], ['wz_earthspike', 3], ['wz_heavendrive', 5], ['wz_vermilion', 10], ['wz_sightrasher', 2], ['wz_meteor', 10],
+      ['wz_quagmire', 3], ['wz_jupitel', 10]] },
+  };
+  // Shown in the panel: a custom build by its name.
+  const buildLabel = (m, id, w) => (w && w.custom && w.id === id ? w.custom.name : (ownBuilds(m).find((b) => b.id === id) || {}).name || id);
+  const isCustom = (id) => /^propria_/.test(id || '');
+  const ownBuilds = (m) => m.buildsProprias || [];
+  const isOurs = (m, id) => ownBuilds(m).some((b) => b.id === id && Object.values(CUSTOM_BUILDS).some((c) => c.name === b.name));
+  // Slot for our build: the one it already has, else an empty one. Slots the player filled are never overwritten.
+  function customSlot(m, c) {
+    const mine = ownBuilds(m).find((b) => b.name === c.name);
+    if (mine) return +mine.id.replace('propria_', '');
+    return [1, 2].find((n) => !ownBuilds(m).some((b) => b.id === 'propria_' + n)) || 0;
+  }
+  // Build a plan character should be on now: { id, preset, custom, slot }, or null (not the plan's class).
+  function planBuild(m, pl) {
+    const preset = pl && (m.jobId === pl.first ? pl.b1 : m.jobId === pl.second ? ((m.renascido && pl.bT) || pl.b2) : null);
+    if (!preset) return null;
+    if (isCustom(m.buildId) && !isOurs(m, m.buildId)) return { id: m.buildId, preset }; // the player's own build: hands off
+    const c = !m.renascido && !m.escolhaDeBuildPendente && CUSTOM_BUILDS[preset];
+    const slot = c ? customSlot(m, c) : 0;
+    if (!slot) return { id: preset, preset };
+    const id = 'propria_' + slot;
+    if (m.buildId !== id) {
+      if ((mem.buildTried || {})[m.id + ':' + key(m)] === id) return { id: preset, preset }; // refused, or the player switched away
+      if (m.buildId === preset && buildSwapCost(m) > 0) return { id: preset, preset }; // the gain is only mid-climb: not worth a paid swap
+    }
+    return { id, preset, custom: c, slot };
+  }
+  // Skill order of our active build changed in an update: saving it again with the same stats is free.
+  const skillSig = (list) => list.map((x) => x.skillId + ':' + x.ate).join(' ');
+  const customSkills = (c) => c.skills.map(([skillId, ate]) => ({ skillId, ate }));
+  function customStale(m, w) {
+    if (!w || !w.custom || m.buildId !== w.id) return false;
+    const want = skillSig(customSkills(w.custom)), have = ownBuilds(m).find((b) => b.id === w.id);
+    return !!have && skillSig(have.skills || []) !== want && (mem.customSaved || {})[m.id] !== want;
+  }
   // 3. Builds: a character with no build picked gets the plan's build (points then spend themselves).
   async function taskBuilds() {
     const p = party();
@@ -504,15 +552,14 @@
     for (const m of p.members) {
       const pl = planFor(m);
       let want = null; let align = false; let cost = 0;
-      // The plan's build for the class this character is in now (null: not the plan's class).
-      const target = pl && (m.jobId === pl.first ? pl.b1 : m.jobId === pl.second ? ((m.renascido && pl.bT) || pl.b2) : null);
+      const w = planBuild(m, pl); const target = w && w.id; const stale = customStale(m, w);
       if (m.escolhaDeBuildPendente) want = m.jobId === 'novice' ? 'novice_inicio' : target || (pl && (isSecond(m.jobId) ? (m.renascido && pl.bT) || pl.b2 : pl.b1));
       else if (target && m.buildId !== target && mem.buildTried[m.id + ':' + key(m)] !== target) {
         // A plan character on another build is moved to the plan's build: that also resets its skill
         // rotation and support skills to the build's. Free up to Lv 20 and once after; then Lv x 1,500 zeny.
         cost = buildSwapCost(m);
         if (cost === 0 || party().zeny - cost >= cfg.zenyReserve) { want = target; align = true; }
-      }
+      } else if (stale) want = target;
       if (!want || anyModalOpen() || userBusy()) continue;
       mem.buildTried[m.id + ':' + key(m)] = want; saveMem();
       const prevActive = p.activeId;
@@ -524,14 +571,21 @@
       await waitFor(() => firstProps('onSelectBuild'), 1500);
       const sb = firstProps('onSelectBuild');
       let ok = false;
-      if (sb) {
+      if (sb && w && w.custom && want === w.id) {
+        const g = firstProps('onGuardarPropria'), base = (sb.builds || {})[w.preset], mine = ownBuilds(m).find((b) => b.id === w.id);
+        // Refreshing keeps the saved stats: changed stats would be a paid reset.
+        const alvos = stale ? mine.alvos : base && base.alvos;
+        if (g && alvos) ok = g.onGuardarPropria(w.slot, { name: w.custom.name, alvos: structuredClone(alvos), skills: customSkills(w.custom) }, !stale);
+        if (stale) { mem.customSaved = mem.customSaved || {}; mem.customSaved[m.id] = skillSig(customSkills(w.custom)); saveMem(); }
+        if (ok && align) spent += cost;
+      } else if (sb) {
         const all = sb.builds || {};
         const bad = !all[want] || (all[want].jobId && all[want].jobId !== m.jobId);
         if (bad && !align) { const alt = Object.values(all).find((b) => b.jobId === m.jobId && (!b.soRenascido || m.renascido)); want = alt ? alt.id : want; }
         if (!(bad && align)) ok = sb.onSelectBuild(want);
         if (ok && align) spent += cost;
       }
-      log(`build: ${m.name} (${m.jobId}) ${m.buildId || '-'} -> ${want}${align ? ` (plan build${cost ? ', ' + fmtN(cost) + ' z' : ', free'})` : ''} ${ok ? 'ok' : 'refused (cost or not available)'}`);
+      log(`build: ${m.name} (${m.jobId}) ${m.buildId || '-'} -> ${w && w.custom && want === w.id ? w.custom.name + (stale ? ' (new skill order, free)' : '') : want}${align ? ` (plan build${cost ? ', ' + fmtN(cost) + ' z' : ', free'})` : ''} ${ok ? 'ok' : 'refused (cost or not available)'}`);
       await closeModals();
       if (prevActive) await selectMember(prevActive);
       return; // one per tick
@@ -1750,7 +1804,7 @@
   // Role per build / class, as the game assigns it (decoded).
   const ROLE_JOB = { crusader: 'tank', mage: 'conjurador', wizard: 'conjurador', sage: 'conjurador', alchemist: 'conjurador', acolyte: 'suporte', priest: 'suporte', bard: 'suporte', dancer: 'suporte' };
   const ROLE_BUILD = { paladin: 'tank', crusader_b: 'tank', crusader_alt: 'tank', swordsman_vit: 'tank', wizard_b: 'conjurador', high_wizard: 'conjurador', sage_b: 'conjurador', professor: 'conjurador', stalker_plagio: 'conjurador', mage_elemental: 'conjurador', mage_firewall: 'conjurador', wizard_alt: 'conjurador', priest_alt: 'conjurador', sage_alt: 'conjurador', priest_b: 'suporte', high_priest: 'suporte', acolyte_suporte: 'suporte' };
-  const roleOf = (m) => (!m.buildId && m.papelEscolhido) || (m.buildId && (ROLE_BUILD[m.buildId] || 'fisico')) || ROLE_JOB[m.jobId] || 'fisico';
+  const roleOf = (m) => (!m.buildId && m.papelEscolhido) || (m.buildId && (ROLE_BUILD[m.buildId] || (isCustom(m.buildId) && ROLE_JOB[m.jobId]) || 'fisico')) || ROLE_JOB[m.jobId] || 'fisico';
   // Roles of the field plus the plan characters not created yet (talents are permanent).
   function roleCounts() {
     const c = { fisico: 0, conjurador: 0, suporte: 0, tank: 0, total: 0 };
@@ -2549,8 +2603,8 @@
     if (w.rosterFull) out.push({ eta: null, text: `<span class="n-warn">Roster full (${w.p.members.length}/${rosterCap(w.p)})</span>: ${w.missing.map((x) => title(x.pl.second)).join(', ')} can't be created until you buy a field slot or delete a character` });
     if (F.builds) for (const m of p.members) {
       const pl = planOfPeek(m); if (!pl || m.escolhaDeBuildPendente) continue;
-      const tgt = m.jobId === pl.first ? pl.b1 : m.jobId === pl.second ? ((m.renascido && pl.bT) || pl.b2) : null;
-      if (tgt && m.buildId !== tgt && (mem.buildTried || {})[m.id + ':' + key(m)] !== tgt) { const c = buildSwapCost(m); out.push({ eta: c && p.zeny - c < cfg.zenyReserve ? null : 0, text: `${esc(m.name)}: build ${esc(m.buildId || '-')} → <b>${esc(tgt)}</b> (${c ? fmtN(c) + ' z' : 'free'}; sets its skills)` }); }
+      const w = planBuild(m, pl), tgt = w && w.id;
+      if (tgt && m.buildId !== tgt && (mem.buildTried || {})[m.id + ':' + key(m)] !== tgt) { const c = buildSwapCost(m); out.push({ eta: c && p.zeny - c < cfg.zenyReserve ? null : 0, text: `${esc(m.name)}: build ${esc(m.buildId || '-')} → <b>${esc(buildLabel(m, tgt, w))}</b> (${c ? fmtN(c) + ' z' : 'free'}; sets its skills)` }); }
     }
     if (F.skills) for (const m of p.members) { const d = skillsDiff(m); if (d.why.length) out.push({ eta: nextRun('skills'), text: `${esc(m.name)}: set skills (${d.why.join(', ')})${d.want ? ': ' + d.want.map((x) => esc(x.id.replace(/^[a-z]+_/, '')) + (x.min > 1 ? ' ' + x.min + '+' : '')).join(' &gt; ') : ''}` }); }
     if (w.wantCreate) { const s0 = w.missing[0]; out.push({ eta: nextRun('party'), text: `Create a new character for plan slot ${s0.i + 1}: <b>${title(s0.pl.first)} → ${title(s0.pl.second)}</b>` }); }
@@ -2630,7 +2684,7 @@
     quests: 'Start/claim quests, turn in trials, dailies and requests; hunts where an open daily finishes fastest (dailies pay 100-260k zeny, 12 a week pay millions)',
     jobs: 'Start class trials at Job 10 / 50 and rebirth at 99/50',
     skills: 'Set each fighter\'s rotation for mobbing: big AoE first and only on 2-3+ monsters, cheap single-target filler last, priority mode; keep Fire Wall / Provoke / Kyrie / Magnificat... in support slots',
-    builds: "Keep plan characters on the plan's build; the build sets stats, skills and rotation (free to Lv 20, then Lv × 1,500 z)",
+    builds: "Keep plan characters on the plan's build; the build sets stats, skills and rotation (free to Lv 20 and once after, then Lv × 3,000 z). Wizards get a custom build with a better skill order when the swap costs nothing extra; custom builds you made are never touched",
     equip: '"Equip best" on every character every 90 s',
     sell: 'Sell surplus gear up to your auto-sell rarity every 3 min',
     materials: 'Turn on "sell materials on drop" and sell the pile in the bag; open Codex tiers, quests and refining keep what they need, locked items are never sold',
@@ -2757,8 +2811,8 @@
       const m = byIdx[i];
       const stage = !m ? -1 : m.jobId === 'novice' ? 0 : FIRST_JOBS.includes(m.jobId) ? 1 : !m.renascido ? 2 : 3;
       const st = (n, txt) => `<span class="n-stage ${stage === n ? 'n-now' : stage > n ? 'n-done' : ''}">${txt}</span>`;
-      const tgt = m && (m.jobId === pl.first ? pl.b1 : m.jobId === pl.second ? ((m.renascido && pl.bT) || pl.b2) : null);
-      const bld = !m ? '' : tgt && m.buildId && m.buildId !== tgt ? ` · <span class="n-warn">build ${esc(m.buildId)} → ${esc(tgt)}</span>` : m.buildId ? ` · <span class="n-dim">${esc(m.buildId)}</span>` : '';
+      const w = m && planBuild(m, pl), tgt = w && w.id;
+      const bld = !m ? '' : tgt && m.buildId && m.buildId !== tgt ? ` · <span class="n-warn">build ${esc(buildLabel(m, m.buildId))} → ${esc(buildLabel(m, tgt, w))}</span>` : m.buildId ? ` · <span class="n-dim">${esc(buildLabel(m, m.buildId))}</span>` : '';
       const sk = m && cfg.features.skills ? skillsDiff(m) : null;
       const skl = sk && (sk.want || sk.sup.length) ? `<div class="n-dim" style="margin-top:3px">skills${sk.why.length ? ' <span class="n-warn">(will set)</span>' : ' <span class="n-good">ok</span>'}: ${(sk.want || []).map((x) => esc(x.id.replace(/^[a-z]+_/, '')) + (x.min > 1 ? ' <small>' + x.min + '+</small>' : '')).join(' › ') || '-'}${sk.sup.length ? ' · support: ' + sk.sup.map((x) => esc(x.replace(/^[a-z]+_/, ''))).join(', ') : ''}</div>` : '';
       const seat = m ? (fieldMembers().some((x) => x.id === m.id) ? ' <span class="n-good">field</span>' : ' <span class="n-warn">bench</span>') : '';
@@ -2955,7 +3009,7 @@
   }
   if (window.NVA && window.NVA.stop) window.NVA.stop(); // re-injection replaces the old instance
   window.NVA = {
-    state: S, phase, decideRoom, objectives, trackerLines, forecast, mapContext, talentPlan, mercWants, cash, refinePlan, bossPlan, setBossRooms: (x) => { bossRooms = x; }, partyDps, treasurePlan, bestiaryDue, bestiaryPick, modeHabit, modeScores, modeLine, dailyPick, cardPlan, cardValue, forgePlan, forgeStep, forgeText, gearCodex, codexPicks, potionWant, spWant, modeTarget, modeRec, trackMode, mapValue, estimate, materialKeep, data, partyWants, planSlots, skillsDiff, wantedRotation, codex: () => codexSnap, lastRun, config: cfg, memory: mem, log: logLines, tick, propsWith, version: VERSION,
+    state: S, phase, decideRoom, objectives, trackerLines, forecast, mapContext, talentPlan, mercWants, cash, refinePlan, bossPlan, setBossRooms: (x) => { bossRooms = x; }, partyDps, treasurePlan, bestiaryDue, bestiaryPick, modeHabit, modeScores, modeLine, dailyPick, cardPlan, cardValue, forgePlan, forgeStep, forgeText, gearCodex, codexPicks, potionWant, spWant, modeTarget, modeRec, trackMode, mapValue, estimate, materialKeep, data, partyWants, planSlots, skillsDiff, wantedRotation, planBuild, codex: () => codexSnap, lastRun, config: cfg, memory: mem, log: logLines, tick, propsWith, version: VERSION,
     stop() { timers.forEach(clearInterval); const el = document.getElementById('nva-panel'); if (el) el.remove(); },
   };
   boot();
