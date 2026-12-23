@@ -59,7 +59,7 @@ late talent.
 | [x] | Fight speed in boss rooms and the Tower | v1.17.0 sets 3x once | `onVelocidade` |
 | [ ] | Boss profile | separate skills, potions and rest for boss fights; not looked at yet | `onPerfilChefeChange` `onToggleSoEmChefe` `onToggleSoSuporteEmChefe` |
 | [ ] | Dodge and fight-back switches, preferred target, traps | not measured yet | `onToggleNaoFogeDeArea` `onToggleNaoRevida` `onDefinirAlvoPreferido` `onAlternarArmadilha` |
-| [-] | Branches that summon a boss | 200k z for a mini, 1M z for an MVP, doubling each time that day: far too dear for 1-2 coins | `usarGalho` |
+| [-] | Branches that summon a boss | highest level² x 400 z for a mini and x 2,000 for an MVP (1.74M and 8.7M at Lv 66), doubling each time that day: far too dear for 1-2 coins | `usarGalho` |
 | [x] | Arena | v1.18.0: 5 fights a day from Lv 60, bots first, 1 coin and 20k z per win. The player asked for it (ranked against others) | `lutarNaArena` |
 | [ ] | **Tower** | from Lv 70: a charge every 12 h, 2 kept. Pays Tower coins | `torre` `pagarAndar` `comprarFolhaDaTorre` `usarFolhaDaTorre` |
 | [ ] | **Relics** | from Lv 70, bought with Tower coins | `reliquias` `criarReliquia` `refinarReliquia` `trocarConjuntoDeReliquias` |
@@ -74,7 +74,7 @@ late talent.
 | | Mechanic | State | Game names |
 |---|---|---|---|
 | [x] | Quests, requests, dailies | swapping a daily costs zeny: never | `botao-missoes` `iniciarMissao` `resgatarMissao` `aceitarPedido` `entregarPedido` `entregarDiaria` `trocarDiaria` |
-| [x] | Attendance, season pass | | `coletarPresenca` `resgatarDegrau` `resgatarTudoDaTemporada` `resgatarAtrasados` |
+| [~] | Season pass is claimed; **attendance is not** (no code for it yet) | | `coletarPresenca` `resgatarDegrau` `resgatarTudoDaTemporada` `resgatarAtrasados` |
 | [x] | Codex, gear Codex, Bestiary | | `codex` `botao-codex` `botao-bestiario` `abrirDegrau` `abrirDegrauDeConjunto` `entregarEmpilhavel` `entregarPeca` `entregarTudoNoCodex` `entregarOuGuardar` `entregarMarcosDoCodex` |
 | [-] | Looks: hair, colors, aura, titles | no effect on fights | `botao-visual` `pintarCostume` `escolherAura` `escolherTitulo` |
 | [-] | Account and guide windows | the player's | `botao-conta` `botao-guia` |
@@ -121,13 +121,26 @@ Window plumbing: `onAba` `onAbrir` `onAbrirBicho` `onAbrirCampeao` `onAbrirFila`
 
 `abriu` `activeBuffs` `ajustesAplicados` `allocatedStatPoints` `armaEsquerdaVisual` `armaVisual` `auraEscolhida` `awaitingRoomSelection` `bossSpawned` `caixasAbertas` `cidade` `combo` `comidasComidas` `conquistasFeitas` `corridas` `costumesTravados` `criticoExtraAte` `currentHp` `currentSp` `encantosDaArma` `energyCoatUntil` `esferas` `esperasZeradas` `fimMs` `galhoDaVez` `galhos` `gastos` `homunculoEscolhido` `homunculos` `imageSmoothingEnabled` `imageSmoothingQuality` `inheritedSkillPoints` `inicioMs` `isBoss` `jaTeveVocacao` `killCount` `ladderPrivado` `lastTickTimestamp` `linhagemDoRenascido` `loopEnabled` `mensagensResgatadas` `missaoAtual` `missoesIniciadas` `missoesResgatadas` `missoesVistas` `monsterAttackReadyAt` `naCidade` `noMapa` `numero` `offlineTime` `onerror` `onmessage` `ordemNaTela` `osiris` `pagos` `paraORanking` `pedidos` `peloGalho` `pendingRespawns` `pneumaAte` `presenca` `protegidoPor` `proxima` `quedas` `recompensasUnicas` `recorde` `roomStats` `sala` `salaAntesDoChefe` `search` `sementeDaConta` `semRecompensa` `skillCooldowns` `spawnCenter` `temaDaTela` `terraProtegidaAte` `torreRecorde` `ultimaCorrida` `ultimaQueda` `vendido` `vivo` `homunculo` `zIndex`
 
-## Not decided yet
+## Guide pages and saved settings, decided in the Phase 1 audit
 
-Every name here is an open task. When it is settled, move it to the table it belongs to, with a decision and a reason.
+Details and code evidence: `docs/notes/A1.md` to `A6.md`. Work that follows from them: `ROADMAP.md`.
 
-Guide pages, until their audit note is done (docs/notes/A1 to A6): `guide-primeiros-passos` `guide-cacada` `guide-offline` `guide-status-e-builds` `guide-skills-e-rotacao` `guide-classes` `guide-equipamento` `guide-armario` `guide-visual` `guide-grupo` `guide-chefes` `guide-debuffs` `guide-torre` `guide-reliquias` `guide-poder` `guide-forja` `guide-cartas` `guide-codex` `guide-talentos` `guide-missoes` `guide-loja-mvp` `guide-configuracoes` `guide-consulta-itens` `guide-consulta-skills` `guide-licoes`
-
-Saved settings nobody has reviewed: `areaEscolhida` `armario` `alvoDeSuporte` `suporteTotal` `apoiador` `aoVoltar` `armarioDaArena` `vagaDoArmario` `campeaoNaHora` `chefesFavoritos` `codexAutomatico` `comidaAutomatica` `comidaAutomaticaPausada` `companheiros` `conjuntoDeReliquia` `reliquiasGuardadas` `depoisDoChefe` `modoDaFila` `filaDeCaca` `grupoPadrao` `gruposSalvos` `offlineRoomId` `stamina` `talentosAtributos` `cacadaDeTreino` `vestirSozinho` `escolhidos` `lider` `modo` `principal` `secundario` `atributosDoConjunto` `tipoDoConjunto`
+| Status | What | Names |
+|---|---|---|
+| [x] | Guide pages read against code and script | `guide-primeiros-passos` `guide-cacada` `guide-offline` `guide-status-e-builds` `guide-skills-e-rotacao` `guide-classes` `guide-equipamento` `guide-armario` `guide-visual` `guide-grupo` `guide-chefes` `guide-debuffs` `guide-torre` `guide-reliquias` `guide-poder` `guide-forja` `guide-cartas` `guide-codex` `guide-talentos` `guide-missoes` `guide-loja-mvp` `guide-configuracoes` `guide-consulta-itens` `guide-consulta-skills` `guide-licoes` |
+| [-] | Fixed map area: off on every normal map, no bonus to gain | `areaEscolhida` |
+| [ ] | Offline map: clear a stale one (none set today) | `offlineRoomId` |
+| [ ] | After a boss: "caca" saves about 20 s per fight | `depoisDoChefe` |
+| [-] | Queue and hunt defaults are right; the script changes maps itself | `modoDaFila` `filaDeCaca` `aoVoltar` `campeaoNaHora` `chefesFavoritos` |
+| [-] | No effect found in the engine, or tutorial only | `stamina` `cacadaDeTreino` |
+| [-] | Support options: defaults fit the plan classes | `alvoDeSuporte` `suporteTotal` `apoiador` |
+| [ ] | Wardrobe: free build and gear swap for bosses, Tower, Arena | `armario` `armarioDaArena` `vagaDoArmario` `vestirSozinho` |
+| [-] | Set bonus type and stats: the class defaults are best | `tipoDoConjunto` `atributosDoConjunto` `principal` `secundario` |
+| [ ] | Saved parties: useful once there is a second party (Phase 7) | `gruposSalvos` `grupoPadrao` `lider` |
+| [ ] | Tower team and mode (Phase 3) | `escolhidos` `modo` `companheiros` |
+| [-] | Relic sets: one set is enough at first | `conjuntoDeReliquia` `reliquiasGuardadas` |
+| [-] | Game's own auto Codex and auto food: they ignore the script's reserves | `codexAutomatico` `comidaAutomatica` `comidaAutomaticaPausada` |
+| [-] | Endless attribute talent: needs about 276M zeny first | `talentosAtributos` |
 
 ## Next, in order
 

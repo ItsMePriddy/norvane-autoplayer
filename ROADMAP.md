@@ -11,13 +11,22 @@ Goal: Lv 99, full gear, then rebirth, as fast as possible; then alts to fill the
 - [~] L1 against L2 match test: `docs/notes/P0-match-test.md`
 
 ## Phase 1: Full Guide audit (read-only)
-- [ ] A1 Hunting: primeiros-passos, cacada, offline, configuracoes, licoes
-- [ ] A2 Characters: status-e-builds, skills-e-rotacao, classes, consulta-skills
-- [ ] A3 Gear: equipamento, armario, visual, forja, cartas, consulta-itens
-- [ ] A4 Party and bosses: grupo, chefes, debuffs, poder
-- [ ] A5 Tower: torre, reliquias
-- [ ] A6 Progression: codex, talentos, missoes, loja-mvp
-- [ ] Ranked list of findings (below), every coverage name settled or assigned
+- [x] A1 Hunting: primeiros-passos, cacada, offline, configuracoes, licoes
+- [x] A2 Characters: status-e-builds, skills-e-rotacao, classes, consulta-skills
+- [x] A3 Gear: equipamento, armario, visual, forja, cartas, consulta-itens
+- [x] A4 Party and bosses: grupo, chefes, debuffs, poder
+- [x] A5 Tower: torre, reliquias
+- [x] A6 Progression: codex, talentos, missoes, loja-mvp
+- [x] Ranked list of findings (below), every coverage name settled or assigned
+
+## Phase 1b: Stop the leaks (small releases, one topic each)
+- [ ] F1 Keep a full 10-piece set together; swap to a new set only when it is as complete
+- [ ] F2 Boss safety rule with the tank's DEF, tested boss by boss on L2 (F3: the Lv 80+ MVP for rebirth)
+- [ ] F4 No talents of page III and IV; reserve for rebirth that grows with level
+- [ ] F5 Mercenary only when nobody heals
+- [ ] F6 Wizard rotation always keeps one single-target spell
+- [ ] F7 Enchants: find out why none was bought; stop fixed cast at two 0.5 s slots
+- [ ] F8 Claim attendance every day
 
 ## Phase 2: Hunting mode that re-tests itself
 - [ ] Re-check the other modes on a timer per map (about 4 min per 2 h; less for one far behind)
@@ -26,7 +35,8 @@ Goal: Lv 99, full gear, then rebirth, as fast as possible; then alts to fill the
 - [ ] Score on exp/h (zeny/h when short), minus potions and deaths
 - [ ] Try other pullers than the plan's tank
 - [ ] Read mode and puller back after setting them
-- [ ] Fixed map area against the random rotation (`areaEscolhida`)
+- [-] Fixed map area: checked in the code, areas and their bonus are off on every normal map
+- [ ] Hidden tab: measure whether the browser slows the script's timers; if so, tick from a Web Worker like the game does
 - [ ] Panel: result, age, reason and next test per map and mode
 
 ## Phase 3: Tower and relics (before Lv 70)
@@ -58,7 +68,28 @@ Goal: Lv 99, full gear, then rebirth, as fast as possible; then alts to fill the
 
 ## Ranked findings
 
-Filled by Phase 1.
+Gain = expected effect on reaching 99 and rebirth. "Checked" = confirmed by the orchestrator, not only by the audit.
+
+| # | Finding | Gain | Checked | Goes to |
+|---|---|---|---|---|
+| F1 | "Equip best" breaks full sets: 10 of 10 gives about +16% exp and loot per wearer | high | set state on L1; formula by audit | 1b, A3 |
+| F2 | Boss rule compares raw attack with 12% of tank HP, no DEF: skips six MVPs (up to about 70 coins a day) | high | rule in script line 2427 | 1b, A4 |
+| F3 | No Lv 80+ MVP passes that rule, so no rebirth trial; one win is enough, collects count | high | no | 1b, A4 |
+| F4 | Talents page III (750k a level, about +0.2% damage) eat the 7.71M rebirth fees | high | no | 1b, A6 |
+| F5 | Mercenary hired beside the Priest, about 790k zeny a day | high | rule in script `mercWants` | 1b, A4 |
+| F6 | Wizard rotation loses single-target spells from about job 35 | high | `MAX_STEPS` = 5 in script | 1b, A2 |
+| F7 | No costume enchant bought although the script plans them; plan overshoots (4 slots, 2 are enough) | high | none worn on L1 | 1b, A3 |
+| F8 | Attendance is never claimed by the script, about 0.8M a month | medium | no code in script | 1b, A6 |
+| F9 | Tower: free coins per charge ("collect"), relic damage, exp when climbing | high | no | Phase 3, A5 |
+| F10 | Rebirth button never pressed; reborn builds would get the old rotations | high later | no | Phase 7, A2 |
+| F11 | Boss profile missing: area spells never fire at a lone boss | high for MVPs | no | Phase 4, A2 |
+| F12 | Quest zeny rises with every 100 average party power (469 now) | medium | no | Phase 6, A4 |
+| F13 | Open free Codex tiers on maps up to Lv 70: +6% Codex exp for about 7k kills | medium | no | Phase 6, A6 |
+| F14 | Card scoring ignores race damage for Wizards, elements, bosses | medium | no | Phase 6, A3 |
+| F15 | Wardrobe slot with a build swaps the build for free | medium | no | Phase 4, A3 |
+| F16 | Mode tests score kills instead of exp; modes other than the chosen one go stale | medium | script lines 1690-1830 | Phase 2, A1 |
+| F17 | Lost boss retried only at +12% power, never after level-ups | medium | script line 2425 | 1b with F2, A4 |
+| F18 | Spare MVP coins can become zeny (5,500 each); unreachable dailies are not swapped | low-medium | no | Phase 6, A6 |
 
 ## State of each mechanic before this project (v1.18.0)
 
