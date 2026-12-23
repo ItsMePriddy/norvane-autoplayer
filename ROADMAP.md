@@ -43,8 +43,8 @@ Goal: Lv 99, full gear, then rebirth, as fast as possible; then alts to fill the
 - [ ] Panel: result, age, reason and next test per map and mode
 
 ## Phase 3: Tower and relics (before Lv 70)
-- [ ] Decode entry, charges, support role, leaf, coins, first relics
-- [ ] Automate runs (team of 3, no class twice), buy and refine relics
+- [x] Decode entry, charges, support role, leaf, coins, first relics (A5)
+- [x] Automate runs (team of 3, no class twice), buy and refine relics (P3-tower; not yet run on the live save)
 - [ ] Never interrupt a hunt test, boss fight or Arena
 
 ## Phase 4: Skills, rotations, triggers

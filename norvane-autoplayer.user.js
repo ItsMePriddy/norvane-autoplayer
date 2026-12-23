@@ -192,6 +192,8 @@
       talents: true,     // buy talent levels (best value per zeny first)
       codex: true,       // turn in Codex materials/gear and open paid Codex tiers
       bestiary: true,    // collect kill milestones, and finish the well-paid ones that are close
+      tower: true,       // climb the Tower when a record can rise, otherwise collect it
+      relics: true,      // buy relics with Tower coins
     },
     plan: DEFAULT_PLAN,
     planVersion: PLAN_VERSION,
@@ -1447,12 +1449,13 @@
     for (const f of fibers()) { const c = f.memoizedProps && f.memoizedProps.costumes, a = c && c.props && c.props.acoes; if (a && typeof a.encantar === 'function') return a; }
     return null;
   }
-  async function costumeActs() { // open the panel, take the actions (they keep working), put it back
-    let a = mountedCostumeActs(); if (a) return a;
+  const costumeActs = () => bagActs(mountedCostumeActs);
+  async function bagActs(find) { // open the panel, take the actions (they keep working), put it back
+    let a = find(); if (a) return a;
     const dock = $('[data-guia=janela-mochila]');
-    if (click(dock)) { a = await waitFor(mountedCostumeActs, 1500); click($('[data-guia=janela-mochila]')); return a; }
+    if (click(dock)) { a = await waitFor(find, 1500); click($('[data-guia=janela-mochila]')); return a; }
     if (!$('[data-guia=botao-equipar]')) { const d = $('[data-guia=personagem]'); click(d && (d.querySelector('button') || d)); await waitFor(() => $('[data-guia=botao-equipar]'), 1200); }
-    if (click($('[data-guia=botao-equipar]'))) { a = await waitFor(mountedCostumeActs, 1500); await closeModals(); }
+    if (click($('[data-guia=botao-equipar]'))) { a = await waitFor(find, 1500); await closeModals(); }
     return a;
   }
   async function taskEnchant() {
@@ -1981,7 +1984,7 @@
   // party hunts on, so it does not count.
   function testBlocked() {
     const p = party(), d = lastDecision && /^daily quest.*about (\d+) min/.exec(lastDecision.why);
-    return !!(S().progress.torre || (p.filaDeChefes && !p.filaDeChefes.coleta) || (p.filaRepetindo || []).length || mem.bossFight || (d && +d[1] < 15));
+    return !!(S().progress.torre || (p.torre || {}).coleta || (p.filaDeChefes && !p.filaDeChefes.coleta) || (p.filaRepetindo || []).length || mem.bossFight || (d && +d[1] < 15));
   }
   function armTarget() {
     if (cfg.huntMode !== 'auto') return cfg.huntMode;
@@ -2710,7 +2713,7 @@
     const st = S(); const ph = phase();
     const cur = st.progress.roomId;
     if (cur !== lastRoom) { if (lastRoom !== null) roomSince = Date.now(); lastRoom = cur; }
-    if (st.progress.torre || ph === 'boss' ) { status = 'tower / boss fight: map choice paused'; return; } // never interrupt tower/boss runs
+    if (st.progress.torre || (party().torre || {}).coleta || ph === 'boss' ) { status = 'tower / boss fight: map choice paused'; return; } // never interrupt tower/boss runs
     if (userBusy() || anyModalOpen() || inBossRoom()) return;
     if (roomsLive ? powerSeen() === null && due('powerLook', 1800000) : due('harvestRooms', 30000)) { if (await openMapList()) await closeModals(); }
     noteSetPieces(); noteRoomRate();
@@ -2946,6 +2949,136 @@
     h.onExplorar(t.run.uid); await sleep(500); await closeModals();
   }
 
+  // ---- Tower (decoded, measured on a save copy: docs/notes/P3-tower.md) ----
+  // A run takes 1 of 2 charges (one per 12 h). "Climb" pays the floors up to 10 below the record without fighting
+  // and plays the rest live; "Collect" pays the whole record. The climbers leave the hunt for the run. A wipe costs
+  // exp and zeny; leaving by the town button costs nothing and keeps what was paid and the record.
+  const TOWER_LV = 70, TOWER_GAIN = 6 /* levels, relics counted half: a climb costs about 10 min of hunting */, TOWER_ORDER = ['priest', 'crusader', 'wizard', 'knight', 'hunter']; // measured: with the Crusader record 34, with a Hunter 29
+  // The Tower and relics open by level (70), not through party.abertos.
+  const towerOpen = () => { const p = party(); return Math.max(p.nivelMaisAlto || 0, ...p.members.map((m) => m.level)) >= TOWER_LV; };
+  function towerCharges(t = party().torre || {}, now = Date.now()) {
+    const c = t.cargas; if (!c || c.n >= 2) return c ? c.n : 2;
+    return Math.min(2, c.n + Math.floor(Math.max(0, now - c.desde) / 43200000));
+  }
+  // Up to three second classes from Lv 70, each class once: healer, tank, then damage.
+  function towerTeam() {
+    const p = party(), rank = (m) => { const i = TOWER_ORDER.indexOf(m.jobId); return i < 0 ? 9 : i; }, seen = new Set();
+    return p.members.filter((m) => m.level >= TOWER_LV && isSecond(m.jobId)).sort((a, b) => rank(a) - rank(b) || b.level - a.level)
+      .filter((m) => !seen.has(m.jobId) && seen.add(m.jobId)).slice(0, Math.max(1, Math.min(3, p.slots))).map((m) => m.id);
+  }
+  const relicCount = (m) => Object.values(m.reliquias || {}).reduce((a, r) => a + 1 + (r.especial ? 4 : 0) + (r.refino || 0) * 0.2, 0);
+  // How much stronger the climbers are than at the last climb: levels plus relics.
+  const towerStrength = (ids) => Math.round(party().members.filter((m) => ids.includes(m.id)).reduce((a, m) => a + m.level + relicCount(m) / 2, 0));
+  // What a charge would be spent on now: { mode: 'subir' | 'coletar', ids } or { mode: null, why }.
+  function towerPlan() {
+    const p = party(), t = p.torre || {}, rec = t.recorde || 0, ids = towerTeam(), no = (why) => ({ mode: null, why, ids });
+    if (!towerOpen()) return no('locked until a character reaches Lv 70');
+    if (t.coleta) return no('the Tower is calculating');
+    if (towerCharges(t) < 1) return no('no charge');
+    const sig = towerStrength(ids), last = mem.tower || {};
+    const can = ids.length >= Math.min(3, p.slots) && p.zeny - ids.reduce((a, id) => a + p.members.find((m) => m.id === id).level * 500, 0) >= zenyKeep();
+    if (can && (!rec || !last.sig || sig >= last.sig + TOWER_GAIN)) return { mode: 'subir', ids, sig, why: !rec ? 'first record' : last.sig ? `stronger than at the last climb, record ${rec}` : `not climbed by the script yet, record ${rec}` };
+    if (rec >= 1) return { mode: 'coletar', ids, sig, why: `collect record ${rec}` };
+    return no(ids.length < Math.min(3, p.slots) ? 'fewer than three classes at Lv 70' : 'zeny too close to the reserve for a first climb');
+  }
+  const towerRunning = () => !!S().progress.torre;
+  const towerCalculating = () => !!(party().torre || {}).coleta;
+  // While the climbers are up nothing else touches the game. Measured: a boss floor wiped the team twice (-213k zeny,
+  // 11 deaths), so leave when only one is standing; paid floors and the record are kept. Checked every second.
+  let towerLeaving = 0;
+  function towerWatch() {
+    const run = (mem.tower || {}).run;
+    if (!cfg.enabled || !cfg.features.tower || !run || !S() || !towerRunning()) return;
+    run.floor = Math.max(run.floor || 0, S().progress.torre.andar || 0);
+    const team = party().members.filter((m) => run.ids.includes(m.id)), up = team.filter((m) => m.alive).length;
+    const spent = (S().progress.torre.folhasUsadas || 0) >= 3 || !bagCount('leaf_of_yggdrasil'); // nobody gets up any more
+    if (team.length < 2 || (up > 1 && !(up < team.length && spent)) || Date.now() - towerLeaving < 3000) return;
+    const h = firstProps('onReturnToTown'); if (!h) return;
+    towerLeaving = Date.now(); run.left = true; saveMem(); h.onReturnToTown(); log(`tower: left on floor ${run.floor} with ${up} climber${up === 1 ? '' : 's'} standing`);
+  }
+  // The run is over: one line in the log.
+  function towerSettled() {
+    const run = (mem.tower || {}).run; if (!run || towerRunning() || towerCalculating() || Date.now() - run.t < 8000) return;
+    const t = party().torre || {}; if (t.pausada) return;
+    delete mem.tower.run; saveMem();
+    log(`tower: ${run.mode === 'subir' ? 'climb' : 'collect'} done, record ${run.rec} -> ${t.recorde || 0}, +${fmtN(Math.max(0, bagCount('moeda_da_torre') - run.coins))} coins, ${Math.round((Date.now() - run.t) / 1000)} s`);
+    samples.length = 0; mapSeen.t = Date.now(); // Tower time is not hunting: the rate window starts over
+  }
+  async function openTower() {
+    const h = () => firstProps('onSubir', (q) => typeof q.onComprarFolha === 'function'); if (h()) return h();
+    const nav = firstProps('onAbrir', (q) => typeof q.onLojaMvp === 'function');
+    if (nav) nav.onAbrir('torre');
+    else { // narrow window: a tab in town
+      const tab = () => $$('button.cidade-aba').find((q) => visible(q) && /^(tower|torre)$/i.test(q.textContent.trim()));
+      if (!tab()) click($('[data-guia=cidade]'));
+      if (!click(await waitFor(tab, 5000))) return null;
+    }
+    return waitFor(h, 3000);
+  }
+  async function taskTower() {
+    const p = party(), t = p.torre || {};
+    if (anyModalOpen() || userBusy() || !['town', 'playing'].includes(phase()) || inBossRoom() || S().progress.mapaAntigo || p.filaDeChefes || (p.filaRepetindo || []).length || mem.bossFight || (cfg.features.huntMode && modeTesting())) return;
+    if (t.pausada) { // a run cut short by a reload: resume our own, leave the player's alone
+      if (!(mem.tower || {}).run || !due('tower', 60000)) return;
+      const h = await openTower(); if (h && h.onRetomar) { h.onRetomar(); log('tower: resumed the paused run'); await sleep(500); }
+      return;
+    }
+    const plan = towerPlan(); if (!plan.mode || (mem.towerNo || 0) > Date.now() || !due('tower', 60000)) return;
+    const from = S().progress.roomId;
+    const later = async (why) => { mem.towerNo = Date.now() + 3600e3; saveMem(); log(`tower: ${why}; next try in 1 h`); await closeModals(); if (!cfg.features.map && phase() === 'town') await goToRoom(from); };
+    let h = await openTower(); if (!h) return later('its window did not open');
+    for (let i = 0; i < 3 && plan.mode === 'subir' && bagCount('leaf_of_yggdrasil') < 3 && bagCount('moeda_da_torre') >= 3 && h.onComprarFolha; i++) { h.onComprarFolha(); await sleep(250); h = (await openTower()) || h; }
+    const before = towerCharges(), run = { t: Date.now(), mode: plan.mode, ids: plan.ids, rec: (party().torre || {}).recorde || 0, coins: bagCount('moeda_da_torre') };
+    mem.tower = Object.assign(mem.tower || {}, { run }, plan.mode === 'subir' ? { sig: plan.sig } : {}); saveMem();
+    if (plan.mode === 'subir') h.onSubir(plan.ids); else h.onColetar();
+    if (!(await waitFor(() => towerRunning() || towerCalculating() || towerCharges() < before, 3000))) { delete mem.tower.run; return later('the game refused'); }
+    const names = plan.ids.map((id) => party().members.find((m) => m.id === id).name).join(', ');
+    log(plan.mode === 'subir' ? `tower: climbing with ${names} (${plan.why})` : `tower: ${plan.why}`);
+  }
+
+  // ---- relics (decoded) ----
+  // Six pieces per character, bought with Tower coins: a status line (30), from record 50 the class line on armor,
+  // shield and shoes (120), from record 80 the skill line on weapon and accessories (300), refine 3 x next level.
+  const RELIC_SLOTS = ['arma', 'armadura', 'escudo', 'sapatos', 'brinco', 'colar'], RELIC_CLASS = ['armadura', 'escudo', 'sapatos'], RELIC_SKILL = ['arma', 'brinco', 'colar'];
+  const RELIC_SETS = { knight_alt: 'brandish', knight_b: 'bowling', lord_knight: 'frenesi', crusader_alt: 'holycross', crusader_b: 'grandcross', paladin: 'martirio', wizard_alt: 'jupitel', wizard_b: 'stormgust', high_wizard: 'gravitation',
+    hunter_alt: 'blitz', hunter_b: 'strafing', sniper: 'falcon', priest_alt: 'magnus', priest_b: 'fullsuporte', high_priest: 'mana' };
+  const relicStatus = (m) => (m.jobId === 'priest' ? 'cura' : ['wizard', 'sage'].includes(m.jobId) ? 'matq' : 'atq');
+  const relicSet = (m) => RELIC_SETS[m.buildId] || RELIC_SETS[(planOfPeek(m) || cfg.plan.find((s) => s.second === m.jobId) || {}).b2] /* a custom build: the plan's skill */;
+  // The next purchase for the hunting field, best damage per coin first: { id, name, slot, act, arg, cost } or null.
+  function relicNext() {
+    const p = party(), rec = (p.torre || {}).recorde || 0;
+    const rank = (m) => ['wizard', 'sage', 'hunter', 'knight', 'crusader', 'priest'].indexOf(m.jobId);
+    const all = fieldMembers().filter((m) => isSecond(m.jobId)).sort((a, b) => rank(a) - rank(b)), dealers = all.filter((m) => m.jobId !== 'priest');
+    const piece = (m, s) => (m.reliquias || {})[s];
+    const make = (m, slot, act, arg, cost) => ({ id: m.id, name: m.name, slot, act, arg, cost });
+    const lines = (list) => { for (const m of list) for (const s of RELIC_SLOTS) if (!piece(m, s)) return make(m, s, 'criar', relicStatus(m), 30); };
+    const special = (list, slots, price, value, n) => { for (const m of list) { const v = value(m); if (v) for (const s of slots.slice(0, n)) { const q = piece(m, s); if (q && q.especial !== v) return make(m, s, 'especializar', v, price); } } };
+    const refine = (list, slots, to) => { for (let lv = 0; lv < to; lv++) for (const m of list) for (const s of slots) { const q = piece(m, s); if (q && (q.refino || 0) === lv && (slots === RELIC_SLOTS || q.especial)) return make(m, s, 'refinar', false, 3 * (lv + 1)); } };
+    const cls = (m) => m.jobId, C = rec >= 50, K = rec >= 80;
+    return lines(dealers) || (C && special(dealers, RELIC_CLASS, 120, cls, 3)) || (C && refine(dealers, RELIC_CLASS, 3))
+      || (K && special(dealers, RELIC_SKILL, 300, relicSet, 2)) || lines(all) || (K && special(dealers, RELIC_SKILL, 300, relicSet, 3))
+      || (C && special(all, RELIC_CLASS, 120, cls, 3)) || (C && refine(all, RELIC_CLASS, 7)) || (K && refine(dealers, RELIC_SKILL, 7)) || refine(all, RELIC_SLOTS, 4) || null;
+  }
+  // Coins kept for the three Leaves of the next climb.
+  const relicPurse = () => bagCount('moeda_da_torre') - (cfg.features.tower ? 3 * Math.max(0, 3 - bagCount('leaf_of_yggdrasil')) : 0);
+  async function taskRelics() {
+    const p = party(); if (anyModalOpen() || userBusy() || !towerOpen() || !due('relics', 60000)) return;
+    let x = relicNext(); if (!x || relicPurse() < x.cost) return;
+    const prev = p.activeId, bought = {}; let spentCoins = 0;
+    for (let i = 0; i < 40 && x && relicPurse() >= x.cost; i++) {
+      if (!(await selectMember(x.id))) break;
+      const a = await bagActs(() => harvest('acoesDaReliquia')); if (!a) { if (due('relicWindow', 3600000)) log('relics: the game\'s relic buttons are not on screen'); break; }
+      const c0 = bagCount('moeda_da_torre'), state = () => JSON.stringify(((party().members.find((m) => m.id === x.id).reliquias) || {})[x.slot] || null), s0 = state();
+      if (x.act === 'refinar') a.refinar(x.slot, false); else a[x.act](x.slot, x.arg);
+      if (!(await waitFor(() => bagCount('moeda_da_torre') < c0 || state() !== s0, 1500))) { lastRun.relics = Date.now() + 15 * 60000; log(`relics: the game refused ${x.act} on ${x.name}`); break; }
+      spentCoins += c0 - bagCount('moeda_da_torre'); (bought[x.name] = bought[x.name] || []).push(`${x.act === 'criar' ? x.arg : x.act === 'refinar' ? 'refine' : x.arg} ${x.slot}`);
+      x = relicNext();
+    }
+    if (prev) await selectMember(prev);
+    for (const [n, l] of Object.entries(bought)) log(`relics: ${n}: ${l.join(', ')}`);
+    if (spentCoins) log(`relics: ${spentCoins} coins spent, ${bagCount('moeda_da_torre')} left`);
+  }
+
   // --------------------------------------------------------------- loop ----
   let running = false;
   async function tick() {
@@ -2959,7 +3092,13 @@
       if (ph === 'playing' && inBossRoom()) { // a boss fight: hands off until it is over
         status = S().progress.mapaAntigo ? 'Treasure Map run: everything else waits' : 'boss fight: everything else waits'; lastAliveCount = null; modeSeg = null; if (F.bosses) { await fightSpeed(); await bossTooLong(); } if (F.popups) await taskPopups(); return;
       }
-      trackWipes(); trackPotions(); trackMode();
+      trackPotions();
+      if (towerRunning() || towerCalculating()) { // the climbers are away, or the game is about to take them: hands off
+        status = towerRunning() ? `Tower floor ${S().progress.torre.andar}: everything else waits` : 'Tower is calculating: everything else waits'; doing = 'Tower'; modeSeg = null; lastAliveCount = null; lastExp = {};
+        if (F.tower) { await fightSpeed(); towerWatch(); } if (F.popups) await taskPopups(); return;
+      }
+      trackWipes(); trackMode();
+      if (F.tower) towerSettled(); // before anything spends the coins it reports
       doing = 'dialogs and pop-ups'; if (F.popups) await taskPopups();
       doing = 'class change build'; if (F.builds) await taskBuildPopup();
       doing = 'quests'; if (F.quests) await taskQuests();
@@ -2977,12 +3116,15 @@
       doing = 'bosses'; if (F.bosses) await taskBosses();
       doing = 'Arena'; if (F.arena) await taskArena();
       doing = 'treasure maps'; if (F.treasure) await taskTreasure();
+      doing = 'relics'; if (F.relics) await taskRelics();
       if (inBossRoom() || mem.bossFight) { status = 'boss fight: everything else waits'; return; } // the map task would walk right out again
       doing = 'cards'; if (F.cards) await taskCards();
       doing = 'forging'; if (F.forge) await taskForge();
       doing = 'refining'; if (F.refine) await taskRefine();
       doing = 'potions'; if (F.potions) await taskPotions();
       doing = 'talents'; if (F.talents) await taskTalents();
+      doing = 'Tower'; if (F.tower) await taskTower();
+      if (towerRunning() || towerCalculating()) return;
       doing = 'map choice'; if (F.map) await taskMap();
       doing = userBusy() ? 'paused: you are playing' : 'idle (hunting)';
     } catch (e) {
@@ -3017,7 +3159,7 @@
   const objHist = {};                       // tracker line -> first sample {t, atual}
   const mapSeen = { room: undefined, t: Date.now(), fromLoad: true };
   function sample() {
-    const st = S(); if (!st || !st.party) return;
+    const st = S(); if (!st || !st.party || st.progress.torre) return; // Tower time is not hunting
     const p = st.party; const now = Date.now();
     const ms = {};
     for (const m of p.members) {
@@ -3276,6 +3418,8 @@
     enchant: 'Put costumes on Wizards and enchant them for shorter casts (+19% kills measured); MVP coins go there first',
     arena: 'Play the 5 daily Arena fights, bots first (1 MVP coin and 20k zeny per win). It is a weekly ranking against other players',
     cards: 'Socket cards that help the wearer into current gear, paste one of each other card in the album, recycle spares for 10-30k zeny each',
+    tower: 'From Lv 70: climb the Tower when the climbers got stronger (the hunt pauses; the script leaves before a full wipe), otherwise collect the record; log one line per run',
+    relics: 'Buy relics with Tower coins: damage lines first, then class pieces (record 50), skill pieces (record 80), refines',
     treasure: 'Run Treasure Maps (about 5 min each) when the Forge needs armor fragments, a daily asks for one, or 45 of the 50 slots are full; maps with two chests first',
     forge: 'Craft missing set pieces and gear Codex sets, fuse spare pieces into better weapons, reroll weapon affixes until they carry 14%+ attack, convert fragments, and choose per rarity whether drops are sold, dismantled or kept for fusion',
     refine: 'Refine worn set gear: everything to +4 (never fails), current-tier weapons to the safe limit, armor too when rich',
@@ -3599,7 +3743,7 @@
     sample();
     ui.mount();
     log('ready. phase=' + phase());
-    timers.push(every(tick, cfg.tickMs), every(sample, 15000), every(() => { if (!document.hidden) ui.render(); }, 2000));
+    timers.push(every(tick, cfg.tickMs), every(towerWatch, 1000), every(sample, 15000), every(() => { if (!document.hidden) ui.render(); }, 2000));
   }
   function forecast() {
     const R = rates();
@@ -3608,7 +3752,7 @@
   }
   if (window.NVA && window.NVA.stop) window.NVA.stop(); // re-injection replaces the old instance
   window.NVA = {
-    state: S, phase, decideRoom, objectives, trackerLines, forecast, mapContext, talentPlan, mercWants, cash, refinePlan, bossPlan, setBossRooms: (x) => { bossRooms = x; }, partyDps, treasurePlan, bestiaryDue, bestiaryPick, modeHabit, modeScores, modeLine, dailyPick, cardPlan, enchPlan, enchText, arenaTeam, arenaReady, cardValue, forgePlan, forgeStep, forgeText, gearCodex, codexPicks, potionWant, spWant, modeTarget, modeRec, trackMode, mapValue, estimate, materialKeep, data, partyWants, planSlots, skillsDiff, wantedRotation, planBuild, codex: () => codexSnap, lastRun, config: cfg, memory: mem, log: logLines, tick, propsWith, version: VERSION,
+    towerWatch, towerPlan, towerTeam, towerCharges, relicNext, state: S, phase, decideRoom, objectives, trackerLines, forecast, mapContext, talentPlan, mercWants, cash, refinePlan, bossPlan, setBossRooms: (x) => { bossRooms = x; }, partyDps, treasurePlan, bestiaryDue, bestiaryPick, modeHabit, modeScores, modeLine, dailyPick, cardPlan, enchPlan, enchText, arenaTeam, arenaReady, cardValue, forgePlan, forgeStep, forgeText, gearCodex, codexPicks, potionWant, spWant, modeTarget, modeRec, trackMode, mapValue, estimate, materialKeep, data, partyWants, planSlots, skillsDiff, wantedRotation, planBuild, codex: () => codexSnap, lastRun, config: cfg, memory: mem, log: logLines, tick, propsWith, version: VERSION,
     stop() { timers.forEach((off) => off()); const el = document.getElementById('nva-panel'); if (el) el.remove(); },
   };
   boot();

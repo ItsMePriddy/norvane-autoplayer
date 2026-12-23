@@ -61,8 +61,8 @@ late talent.
 | [ ] | Dodge and fight-back switches, preferred target, traps | not measured yet | `onToggleNaoFogeDeArea` `onToggleNaoRevida` `onDefinirAlvoPreferido` `onAlternarArmadilha` |
 | [-] | Branches that summon a boss | highest level² x 400 z for a mini and x 2,000 for an MVP (1.74M and 8.7M at Lv 66), doubling each time that day: far too dear for 1-2 coins | `usarGalho` |
 | [x] | Arena | v1.18.0: 5 fights a day from Lv 60, bots first, 1 coin and 20k z per win. The player asked for it (ranked against others) | `lutarNaArena` |
-| [ ] | **Tower** | from Lv 70: a charge every 12 h, 2 kept. Pays Tower coins | `torre` `pagarAndar` `comprarFolhaDaTorre` `usarFolhaDaTorre` |
-| [ ] | **Relics** | from Lv 70, bought with Tower coins | `reliquias` `criarReliquia` `refinarReliquia` `trocarConjuntoDeReliquias` |
+| [x] | **Tower** | feature `tower`: climb when the climbers got stronger (Crusader, Wizard, Priest), else collect; leave when one stands. Hunting beats it for exp. `docs/notes/P3-tower.md` | `torre` `pagarAndar` `comprarFolhaDaTorre` `usarFolhaDaTorre` |
+| [x] | **Relics** | feature `relics`: damage lines, class pieces (record 50), skill pieces (80), refine | `reliquias` `criarReliquia` `refinarReliquia` `trocarConjuntoDeReliquias` |
 | [x] | Treasure Maps | | `mapas_do_tesouro` `abrirMapaAntigo` `guardarMapaAntigo` |
 | [ ] | Reroll a Treasure Map's rules | costs fragments; the forge needs those more for now | `resortearRegrasDoMapa` `resortearAteARegra` |
 | [-] | Map Domain | measured: loses exp and zeny | `dominio` `conquistarMapa` `subirNivelDaGuilda` |
