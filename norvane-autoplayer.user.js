@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.25.1
+// @version      1.25.2
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.25.1';
+  const VERSION = '1.25.2';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -2897,10 +2897,17 @@
     if (anyModalOpen()) return false;
     const list = await openMapList();
     if (!list) return false;
-    if (!roomId || !list.rooms[roomId]) { await closeModals(); return false; }
+    if (!roomId || !list.rooms[roomId]) { await closeMapList(); return false; }
     list.onSelect(roomId);
-    await sleep(500); await closeModals();
+    await sleep(500); await closeMapList();
     return true;
+  }
+  // In some window sizes the list replaces the hunting page instead of opening on top of it, and closeModals() only
+  // knows windows. Left open it hides the boss, treasure and map buttons for minutes.
+  async function closeMapList() {
+    await closeModals();
+    const back = phase() === 'playing' && !anyModalOpen() && $('.hunt-column > .town-scroll > button.primary-button');
+    if (back) { click(back); await waitFor(() => !back.isConnected, 1000); }
   }
   async function openMapList() {
     // While hunting, the game's own "Change" button opens the list in every layout.
@@ -2927,7 +2934,7 @@
     if (cur !== lastRoom) { if (lastRoom !== null) roomSince = Date.now(); lastRoom = cur; }
     if (st.progress.torre || (party().torre || {}).coleta || ph === 'boss' ) { status = 'tower / boss fight: map choice paused'; return; } // never interrupt tower/boss runs
     if (userBusy() || anyModalOpen() || inBossRoom()) return;
-    if (roomsLive ? powerSeen() === null && due('powerLook', 1800000) : due('harvestRooms', 30000)) { if (await openMapList()) await closeModals(); }
+    if (roomsLive ? powerSeen() === null && due('powerLook', 1800000) : due('harvestRooms', 30000)) { if (await openMapList()) await closeMapList(); }
     noteSetPieces(); noteRoomRate();
     const d = decideRoom();
     lastDecision = Object.assign({ t: Date.now(), from: cur }, d);
@@ -3056,8 +3063,7 @@
     const busy = () => cfg.features.quests && cfg.features.map && !!dailyPick(mapContext().eligible);
     if (bossRooms) { const b = bossPlan(); if (!b.collect.length && (!b.fight || (busy() && !b.fight.trial))) return; }
     if (!due('bosses', 60000)) return;
-    let h = await openBossQueue();
-    if (!h) { await closeModals(); await sleep(600); h = await openBossQueue(); } // right after the map list was open the first press does nothing
+    const h = await openBossQueue();
     if (!h) { if (due('bossNoWindow', 600000)) log('boss: the queue window did not open'); await closeModals(); return; }
     bossRooms = {};
     for (const [id, q] of Object.entries(h.mvpRooms)) { const m = h.monstros[q.mvpMonsterId]; if (m && !q.soDaTorre) bossRooms[id] = { mid: q.mvpMonsterId, name: m.name || id, level: m.level || 1, hp: m.hp, atk: m.atk, matk: m.matk, mvp: !!m.isMvp }; }
