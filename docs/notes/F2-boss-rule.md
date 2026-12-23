@@ -26,7 +26,8 @@ Tank: Lv 65, 11,363 HP, DEF 318 (formula check). "Rule" = larger of hit (script'
   of the tank's max HP, doubled without a healer.
 * Risk <= 8%: safe, fought first. Risk 8-21%: one try an hour when no safe boss is left. Over 21%: skipped.
 * Why take the harder ones: 6 of 8 were won. One win = loot every 75 min to 3.5 h without a fight. A death costs 1% of a
-  level (about 700 exp, 1 min of hunting); a lost fight about 8 min plus the cooldown.
+  level (about 700 exp, 1 min of hunting); a lost fight about 8 min plus the cooldown. A full wipe takes 500 zeny x the
+  party's levels (`mae`, about 200k now), so harder ones need five times that in hand.
 * Lost boss: again at +12% gear power or +3 top levels. Unknown power (narrow window) = levels only.
 * The game gives up only when a fight would take over an hour (checked after 3 min). The script leaves its own fight after 10 min.
 ## Script change
@@ -34,7 +35,7 @@ Tank: Lv 65, 11,363 HP, DEF 318 (formula check). "Rule" = larger of hit (script'
 harder one (142 s, 3 deaths), Amon Ra left after the limit, party back on its map, loss noted. L3: `eng/simboss.js`.
 ## Rebirth trial (information only)
 Room gate is boss level - 3 <= top level, so Lady Tanee (Lv 80, atk 4794, MATK 2290) needs a Lv 77. With one member
-raised to 77 on the copy the fight was not won in 7 min: 10 deaths, and zeny fell by 400k. Find out why before the trial is automated.
+raised to 77 on the copy the fight was not won in 7 min: 10 deaths and two full wipes (2 x 200k zeny).
 ## Open questions
 * One fight per boss (Maya, Orc Lord three times); a second Orc Lord fight had 3 deaths instead of 1, so deaths vary.
 * Not yet seen on L1. Boss skills are not modelled.

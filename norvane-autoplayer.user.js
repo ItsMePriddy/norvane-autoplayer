@@ -2501,7 +2501,7 @@
     if (!bossRooms || !(p.abertos || []).includes('miniboss')) return out;
     const t = Date.now() / 1000, top = Math.max(...p.members.map((m) => m.level)), cd = p.mvpCooldowns || {}, won = p.vitoriasNosChefes || {};
     const tank = fieldMembers().reduce((a, m) => ((m.maxHp || 0) > (a.maxHp || 0) ? m : a), {}); const dps = mem.dps || 0; const healer = hasHealer(fieldMembers());
-    const cands = [];
+    const fee = 500 * fieldMembers().reduce((a, m) => a + (m.level || 1), 0), cands = [];
     for (const [id, b] of Object.entries(bossRooms)) {
       if (b.level - 3 > top || (b.mvp && !(p.abertos || []).includes('mvp'))) continue;
       const wait = (cd[id] || 0) - t;
@@ -2511,8 +2511,9 @@
       // Measured on the real page (docs/notes/F2-boss-rule.md), hit as a share of the biggest HP bar: up to 8% nobody died;
       // 10-20% was won 6 of 8 times, mostly with one death (1% of a level). One win means its loot every few hours without a
       // fight, a loss costs about 8 min, so those get one try an hour once no safe boss is left. Without a healer: half.
+      // A full wipe also takes 500 zeny per level of the whole party: harder ones wait until that is under a fifth of the zeny.
       const hit = bossHit(b, tank), risk = hit / (tank.maxHp || 1) * (healer ? 1 : 2);
-      if (!dps || b.hp / dps > 480 || risk > 0.21 || (risk > 0.08 && Date.now() - (mem.bossTryAt || 0) < 3600e3)) continue;
+      if (!dps || b.hp / dps > 480 || risk > 0.21 || (risk > 0.08 && (Date.now() - (mem.bossTryAt || 0) < 3600e3 || p.zeny < fee * 5))) continue;
       cands.push({ id, secs: Math.round(b.hp / dps), danger: hit * b.hp, risky: risk > 0.08 });
     }
     out.fight = cands.sort((a, b) => a.risky - b.risky || a.danger - b.danger)[0] || null;
