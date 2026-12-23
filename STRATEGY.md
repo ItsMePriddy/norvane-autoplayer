@@ -59,8 +59,8 @@ Stops driving the UI for 20 s whenever you click or type, so you can play alongs
 Script logic: eligible = unlocked, ≤ party avg level + 3, and gear not more than one tier behind.
 1. A trial/request/daily objective on a map → go there (rotates maps for the Acolyte/Priest "different maps" trials).
 2. Zeny is short → the map with the best income near the party's level (auto mode only).
-3. Someone has fewer than 8/10 slots covered for the best eligible set → the best EXP map of that tier. A slot is covered when the character wears that set (or better), or when the party owned the piece and "Equip best" kept something stronger. The hunt ends after 15,000 kills on that tier's maps (Settings: "Stop hunting a set after this many kills"); a character who joins later gets their own 15,000.
-4. Otherwise → the highest EXP-tagged map.
+3. Someone has fewer than 8/10 slots covered for the best eligible set → the map of that tier with the most measured exp/h. A slot is covered when the character wears that set (or better), or when the party owned the piece and "Equip best" kept something stronger. The hunt ends after 15,000 kills on that tier's maps (Settings: "Stop hunting a set after this many kills"); a character who joins later gets their own 15,000.
+4. Otherwise → the map with the most measured exp/h; a promising unmeasured one is visited for two mode windows, at most once an hour (`docs/notes/P2b-map-exp.md`). Nothing measured: the highest EXP-tagged map.
 5. Two wipes on a map within 15 min → that map is benched for 30 min.
 
 | Tier | Maps (level · lines · EXP/LOOT) |

@@ -1661,7 +1661,7 @@
     const ms = r.mobIds.map((x) => D.monsters[x]).filter(Boolean); if (!ms.length) return null;
     const worth = (list) => (list || []).reduce((a, d) => { const it = D.items[d.itemId]; return a + (it && it.type === 'material' ? d.dropRate * ((d.minQty || 1) + (d.maxQty || 1)) / 2 * (it.sellPrice || 0) : 0); }, 0);
     const avg = (fn) => ms.reduce((a, m) => a + fn(m), 0) / ms.length;
-    return (lootCache[id] = { zeny: avg((m) => (worth(m.drops) + worth(r.bonusDrops)) * (m.fatorDeCacada || 1)), exp: avg((m) => m.baseExp || 0) * (r.expMultiplier || 1), hp: avg((m) => m.hp || 1) });
+    return (lootCache[id] = { zeny: avg((m) => (worth(m.drops) + worth(r.bonusDrops)) * (m.fatorDeCacada || 1)), mobs: ms, mult: r.expMultiplier || 1, hp: avg((m) => m.hp || 1), fator: avg((m) => m.fatorDeCacada || 1) });
   }
   // Measured kills/h and net zeny/h per map (potions included), kept 24 h.
   function noteRoomRate() {
@@ -1676,12 +1676,50 @@
     const v = mapValue(id); if (!v) return null;
     const seen = Object.entries(mem.roomRate || {}).filter(([k, x]) => Date.now() - x.t < 24 * 3600e3 && mapValue(k)).sort((a, b) => b[1].t - a[1].t);
     const own = seen.find(([k]) => k === id);
-    if (own) return { kills: own[1].kills, zeny: own[1].zeny, exp: own[1].kills * v.exp, measured: true, known: true };
+    if (own) return { kills: own[1].kills, zeny: own[1].zeny, exp: expGuess(id, own[1].kills), measured: true, known: true };
     // Other maps: scale the latest measured map by monster HP, and carry over its costs (potions).
     const ref = seen[0]; const rv = ref && mapValue(ref[0]);
     const kills = ref ? ref[1].kills * (rv.hp + HP0) / (v.hp + HP0) : 5e6 / (v.hp + HP0);
     const cost = ref ? Math.max(0, ref[1].kills * rv.zeny - ref[1].zeny) : 0;
-    return { kills, zeny: kills * v.zeny - cost, exp: kills * v.exp, measured: false, known: !!ref };
+    return { kills, zeny: kills * v.zeny - cost, exp: expGuess(id, kills), measured: false, known: !!ref };
+  }
+  // The game cuts a kill's exp by the level gap. Monster above: members near the party's top lose 5% a level past 10,
+  // carried ones much more. Character above the monster: its own table.
+  const CUT_CARRIED = [[10, 1], [15, 0.8], [20, 0.6], [25, 0.35], [30, 0.15]];
+  const CUT_ABOVE = [[35, 0.1], [30, 0.35], [25, 0.6], [20, 0.85], [10, 0.95]];
+  function levelCut(mobLv) {
+    const f = fieldMembers(), top = Math.max(...f.map((m) => m.level));
+    const one = (lv) => {
+      const d = mobLv - lv;
+      if (d <= 0) return (CUT_ABOVE.find(([k]) => -d >= k) || [0, 1])[1];
+      if (lv >= top - 10) return d <= 10 ? 1 : Math.max(0.25, 1 - (d - 10) * 0.05);
+      const i = CUT_CARRIED.findIndex(([k]) => d <= k); if (i <= 0) return i ? 0.15 : 1;
+      const [a, x] = CUT_CARRIED[i - 1], [b, y] = CUT_CARRIED[i]; return x + ((d - a) / (b - a)) * (y - x);
+    };
+    return f.reduce((a, m) => a + one(m.level), 0) / f.length;
+  }
+  const killExp = (v) => (v.mobs.reduce((a, m) => a + (m.baseExp || 0) * levelCut(m.level || 1), 0) / v.mobs.length) * v.mult;
+  // Party base exp/h measured on a map by the hunting mode windows: the chosen mode, else the best one. Fresh: same
+  // setup (5 levels, gear, skills...) and hunted within a day.
+  const MAP_OLD = 24 * 3600e3;
+  function mapRate(id) {
+    const x = mem.modesV === 3 && (mem.modes || {})[id]; if (!x) return null;
+    const had = ARMS.filter((a) => (x.m[a] || {}).ms && !x.m[a].bad); if (!had.length) return null;
+    const live = had.filter((a) => x.m[a].n), pool = live.length ? live : had;
+    const a = pool.includes(x.pick) ? x.pick : pool.sort((p, q) => perH(x.m[q], 'e') - perH(x.m[p], 'e'))[0];
+    return { exp: perH(x.m[a], 'e'), n: x.m[a].n || 1, fresh: Date.now() - x.t < MAP_OLD && !setupDiff(x.fp, setupNow()) };
+  }
+  // Exp/h of a map: its own measurement; else from the measured maps, by this map's kill rate if it was hunted today
+  // (within 5% of the live figures), else by monster HP (only a rough screen: it can be 2x off).
+  function expGuess(id, kills) {
+    const own = mapRate(id); if (own) return own.exp;
+    const rated = (k) => { const x = (mem.roomRate || {})[k]; return x && Date.now() - x.t < 24 * 3600e3 ? x.kills : 0; };
+    const byKills = (k, n = rated(k)) => (n / mapValue(k).fator) * killExp(mapValue(k));
+    const byHp = (k) => killExp(mapValue(k)) / (mapValue(k).hp + HP0);
+    const refs = Object.keys(mem.modes || {}).map((k) => ({ k, r: mapValue(k) && mapRate(k) })).filter((x) => x.r && x.r.exp > 0);
+    const scale = (f) => { const l = refs.filter((x) => f(x.k) > 0); return l.length ? Math.exp(l.reduce((a, x) => a + Math.log(x.r.exp / f(x.k)), 0) / l.length) : 0; };
+    if (rated(id) && scale(byKills)) return byKills(id) * scale(byKills);
+    return scale(byHp) ? byHp(id) * scale(byHp) : byKills(id, kills);
   }
   // Short on zeny: the map with the best income near the party's level, exp breaking near-ties.
   function lootPick(eligible, lvAvg) {
@@ -1763,11 +1801,14 @@
   // 300k. Go there while that beats a fair hourly rate for the party's level; far below its level, twice that.
   function bestiaryPick(rows, lvAvg) {
     const D = data(), done = party().codexMortes; if (!D || !done || !roomsLive) return null;
-    const here = S().progress.roomId, fair = 8 * cashLine() * (cash().mode === 'low' ? 0.5 : 1); let best = null;
+    const here = S().progress.roomId, low = cash().mode === 'low', fair = 8 * cashLine() * (low ? 0.5 : 1); let best = null;
+    // Exp is the bottleneck: with money enough, a trip keeps at least 90% of the best measured map's exp/h.
+    const floor = low ? 0 : 0.9 * Math.max(0, ...rows.filter((r) => r.st === 'ok').map((r) => (mapRate(r.id) || {}).exp || 0));
     for (const r of rows) {
       if (r.st !== 'ok') continue;
       const ms = ((roomsLive[r.id] || {}).mobIds || []).map((id) => D.monsters[id]).filter(Boolean); if (!ms.length) continue;
       const e = estimate(r.id); if (!e || !e.known) continue;
+      if (floor && !((mapRate(r.id) || e.measured) && e.exp >= floor)) continue; // a guess by monster HP is not enough
       // The big kill counter counts a kill up to 2.4 times; milestones count it once.
       const perH = Math.min(17000, e.kills) / (ms.reduce((a, m) => a + (m.fatorDeCacada || 1), 0) / ms.length); if (!(perH > 0)) continue;
       const goals = ms.map((m) => { const k = done[m.id] || 0; return { need: (k < 1500 ? 1500 : k < 20000 ? 20000 : (Math.floor(k / 10000) + 1) * 10000) - k, pay: 5000 * (m.level || 1) }; });
@@ -1990,7 +2031,7 @@
     if (!a.n) Object.assign(a, { ms: 0, e: 0, c: 0, g: 0, d: 0, old: false });
     if (a.n >= MODE_NMAX) { for (const f of ['ms', 'e', 'c', 'g', 'd']) a[f] *= (MODE_NMAX - 1) / MODE_NMAX; a.n = MODE_NMAX - 1; } // older windows fade
     for (const f of ['ms', 'e', 'c', 'g', 'd']) a[f] += seg[f];
-    a.n++; a.at = x.h; a.t = now; x.m[arm] = a; a.last = Math.round(modeScores(x).of(seg));
+    a.n++; a.at = x.h; a.t = now; x.m[arm] = a; x.w = (x.w || 0) + 1; a.last = Math.round(modeScores(x).of(seg));
     modeSettle(x);
     const t = nextTest(x);
     if (!x.done && !(t && t.first)) { x.done = true; log(`mode test on ${roomName(room)}: ${modeLine(x)} -> ${HUNT_LABEL[x.pick]}`); }
@@ -2560,6 +2601,45 @@
     const what = best.o.tipo === 'coleta' ? `${fmtN(best.rem)} more ${(D.items[best.o.chave] || {}).name || best.o.chave}` : `${fmtN(best.rem)} more kills`;
     return { room: best.r.id, urgent: true, why: `daily quest: ${what}, about ${Math.max(1, Math.round(best.hours * 60))} min for ${fmtN((best.o.premio || {}).zeny || 0)} zeny` };
   }
+  // The map with the most exp/h: measured ones are compared; a promising unmeasured one is visited for two windows,
+  // at most one visit an hour (lab/eng/noise-map.js: about 8 min of exp lost a day).
+  const MAP_NEAR = 0.8, MAP_WINDOWS = 2, MAP_VISIT = 30 * 60000, MAP_PACE = 3600e3, MAP_MOVE = 2 / 60; // 2 min to change maps
+  const mapText = (x) => `${roomName(x.id)} ${fmtN(x.m.exp)}/h`;
+  function expPick(pool, lvAvg) {
+    // Highest EXP-tagged map we qualify for (falls back to the highest map): the guess while nothing is measured.
+    const l = pool.slice().sort((x, y) => (y.exp - x.exp) || (y.lv - x.lv)), top = l.filter((r) => r.lv <= lvAvg + 1)[0] || l[0];
+    if (cfg.huntMode !== 'auto' || fieldMembers().length < 3) return { room: top.id, why: '' }; // nothing gets measured
+    const cur = S().progress.roomId, now = Date.now();
+    const all = pool.map((r) => ({ id: r.id, lv: r.lv, m: mapRate(r.id), e: (estimate(r.id) || {}).exp || 0 }));
+    const here = all.find((x) => x.id === cur);
+    const got = all.filter((x) => x.m && (x.m.fresh || x === here)).sort((a, b) => b.m.exp - a.m.exp), best = got[0];
+    const wins = (id) => (((mem.modes || {})[id] || {}).w || 0);
+    const measuring = (id, done) => ({ room: id, why: `exp: measuring ${roomName(id)} (window ${done + 1} of ${MAP_WINDOWS})${best && best.id !== id ? `, best so far ${mapText(best)}` : ''}` });
+    const v = mem.explore;
+    if (v) {
+      const done = wins(v.room) - v.w0;
+      if (all.some((x) => x.id === v.room) && done < MAP_WINDOWS && now - v.t < MAP_VISIT) return measuring(v.room, done);
+      if (done >= MAP_WINDOWS && mem.mapTry) delete mem.mapTry[v.room]; // only visits that measured nothing count as tries
+      delete mem.explore; mem.exploreAt = now; saveMem();
+    }
+    mem.mapTry = mem.mapTry || {};
+    const tries = (id) => (mem.mapTry[id] && now - mem.mapTry[id].t < MAP_OLD ? mem.mapTry[id].n : 0);
+    const near = (x) => !got.includes(x) && tries(x.id) < 2 && x.e >= MAP_NEAR * best.m.exp;
+    // A new setup makes older figures a guess, but one clearly ahead of the best fresh map is not left waiting.
+    const free = now - (mem.exploreAt || 0) >= MAP_PACE, clear = (x) => x.m && x.m.exp > (1 + MODE_NOISE) * best.m.exp;
+    const visit = best && (here && near(here) ? here : all.filter((x) => near(x) && (free || clear(x))).sort((a, b) => b.e - a.e)[0]);
+    if (visit) {
+      mem.explore = { room: visit.id, t: now, w0: wins(visit.id) };
+      mem.mapTry[visit.id] = { t: now, n: tries(visit.id) + 1 }; saveMem();
+      return measuring(visit.id, 0);
+    }
+    if (!best) return { room: top.id, why: '' }; // the hunting mode windows will measure it
+    // Stay unless another map is ahead by more than the windows can tell apart, the walk included.
+    const at = got.includes(here) ? here : null;
+    const pick = !at ? best : got.find((x) => x !== at && x.m.exp * (1 - MAP_MOVE) - at.m.exp > MODE_NOISE * Math.sqrt(1 / at.m.n + 1 / x.m.n) * best.m.exp) || at;
+    const next = got.find((x) => x !== pick), guess = all.filter((x) => !got.includes(x) && x.id !== pick.id).sort((a, b) => b.e - a.e)[0];
+    return { room: pick.id, why: `exp: ${mapText(pick)} measured${next ? `, next ${mapText(next)}` : guess && guess.e ? `, next ${roomName(guess.id)} ~${fmtN(guess.e)}/h guessed` : ''}` };
+  }
   function decideRoom() {
     const { field, lvAvg, P, eligible, topFam, needy, rows } = mapContext();
     if (powerSeen() === null && mem.power === undefined) return { room: S().progress.roomId, why: 'waiting: party power is not on screen (window too narrow)' };
@@ -2575,19 +2655,18 @@
     if (bp) return bp;
     const cu = catchUpPick(rows, field);
     if (cu) return cu;
-    // Highest EXP-tagged map we qualify for (falls back to the highest map).
-    const bestExp = (pool) => { const l = pool.slice().sort((x, y) => (y.exp - x.exp) || (y.lv - x.lv)); return l.filter((r) => r.lv <= lvAvg + 1)[0] || l[0]; };
     if (cfg.features.cash && cfg.mapMode === 'auto') {
       const c = cash(); const l = c.mode === 'low' ? lootPick(eligible, lvAvg) : null;
       if (l) return { room: l.r.id, why: `loot: zeny is short (${fmtN(c.z)}, back to exp at ${fmtN(2 * c.line)})${l.e.known ? `; about ${fmtN(l.e.zeny)}/h here${l.e.measured ? '' : ' (estimate)'}` : '; best loot per kill for its monster HP'}` };
     }
-    // Gear: who lacks the set of the best family we can farm? Every map of it drops the same sets: take the best exp one.
+    // Gear: who lacks the set of the best family we can farm? Every map of it drops the same sets: take the most exp.
     const gearRooms = eligible.filter((r) => r.score > 0);
     if ((cfg.mapMode === 'gear' || cfg.mapMode === 'auto') && gearRooms.length) {
-      return { room: bestExp(gearRooms).id, why: `gear: ${FAMILIES[topFam]} set for ${needy.map((m) => `${m.name} ${coveredSlots(m, topFam)}/10`).join(', ')}` };
+      const g = expPick(gearRooms, lvAvg);
+      return { room: g.room, why: `gear: ${FAMILIES[topFam]} set for ${needy.map((m) => `${m.name} ${coveredSlots(m, topFam)}/10`).join(', ')}${g.why ? ` (${g.why})` : ''}` };
     }
-    const best = bestExp(eligible);
-    return { room: best.id, why: `exp (power ${P}, avg lv ${lvAvg.toFixed(0)})` };
+    const best = expPick(eligible, lvAvg);
+    return { room: best.room, why: best.why || `exp (power ${P}, avg lv ${lvAvg.toFixed(0)})` };
   }
   let roomSince = 0, lastRoom = null; // 0: the first decision after loading may switch right away
   let lastDecision = null;            // last map decision, for the panel
