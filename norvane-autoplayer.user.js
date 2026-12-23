@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.18.1
+// @version      1.18.2
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.18.1';
+  const VERSION = '1.18.2';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -2484,23 +2484,38 @@
     }
     return mem.dps || 0;
   }
+  // DEF of a member from the worn pieces: base x rarity, +1 per refine, DEF affix. Set bonuses and cards are left
+  // out, so it reads a little low and a hit reads a little high. Soft DEF the same way: level and spent VIT only.
+  const DEF_RARITY = { common: 1, uncommon: 1.15, rare: 1.35, epic: 1.6, legendary: 2 };
+  function bossHit(b, m) { // the larger of one plain hit after this member's DEF and the boss's magic (DEF does not stop it)
+    const D = data(); let def = 0;
+    for (const id of Object.values(m.equipped || {})) {
+      const e = D && (m.equipmentInventory || []).find((x) => x.instanceId === id), it = e && D.items[e.itemId];
+      if (it && it.armorDef) def += (it.armorDef * (DEF_RARITY[e.rarity] || 1) + (e.refineLevel || 0)) * (1 + (e.affixes || []).reduce((a, x) => a + (x.kind === 'armor_def_percent' ? x.value : 0), 0) / 100);
+    }
+    const soft = Math.floor(((m.level || 1) + ((m.allocatedStatPoints || {}).vit || 0)) / 2);
+    return Math.max(1, Math.floor(b.atk * (4000 + def) / (4000 + def * 10)) - soft, b.matk || 0);
+  }
   function bossPlan() {
     const p = party(); const out = { collect: [], fight: null, next: 0 };
     if (!bossRooms || !(p.abertos || []).includes('miniboss')) return out;
     const t = Date.now() / 1000, top = Math.max(...p.members.map((m) => m.level)), cd = p.mvpCooldowns || {}, won = p.vitoriasNosChefes || {};
-    const tank = Math.max(...fieldMembers().map((m) => m.maxHp || 0)); const dps = mem.dps || 0; const healer = hasHealer(fieldMembers());
+    const tank = fieldMembers().reduce((a, m) => ((m.maxHp || 0) > (a.maxHp || 0) ? m : a), {}); const dps = mem.dps || 0; const healer = hasHealer(fieldMembers());
     const cands = [];
     for (const [id, b] of Object.entries(bossRooms)) {
       if (b.level - 3 > top || (b.mvp && !(p.abertos || []).includes('mvp'))) continue;
       const wait = (cd[id] || 0) - t;
       if (won[id] !== undefined) { if (wait <= 0) out.collect.push(id); else out.next = out.next ? Math.min(out.next, wait) : wait; continue; }
       const lost = (mem.bossLost || {})[id];
-      if (wait > 0 || (lost && partyPower() < lost.power * 1.12)) continue;
-      // Safe: under 8 min at the measured damage, and one hit takes at most 12% of the biggest HP bar (6% without a healer). A loss only costs the cooldown.
-      if (!dps || b.hp / dps > 480 || b.atk > (healer ? 0.12 : 0.06) * tank) continue;
-      cands.push({ id, secs: Math.round(b.hp / dps), danger: b.atk * b.hp });
+      if (wait > 0 || (lost && !(lost.power && partyPower() >= lost.power * 1.12) && !(top >= lost.top + 3))) continue;
+      // Measured on the real page (docs/notes/F2-boss-rule.md), hit as a share of the biggest HP bar: up to 8% nobody died;
+      // 10-20% was won 6 of 8 times, mostly with one death (1% of a level). One win means its loot every few hours without a
+      // fight, a loss costs about 8 min, so those get one try an hour once no safe boss is left. Without a healer: half.
+      const hit = bossHit(b, tank), risk = hit / (tank.maxHp || 1) * (healer ? 1 : 2);
+      if (!dps || b.hp / dps > 480 || risk > 0.21 || (risk > 0.08 && Date.now() - (mem.bossTryAt || 0) < 3600e3)) continue;
+      cands.push({ id, secs: Math.round(b.hp / dps), danger: hit * b.hp, risky: risk > 0.08 });
     }
-    out.fight = cands.sort((a, b) => a.danger - b.danger)[0] || null;
+    out.fight = cands.sort((a, b) => a.risky - b.risky || a.danger - b.danger)[0] || null;
     return out;
   }
   // Narrow windows drop the menus and show plain "Change / Treasures / Queue" buttons beside the map instead.
@@ -2518,8 +2533,16 @@
     if (Date.now() - f.t < 8000) return; // still travelling there
     delete mem.bossFight; const won = (party().vitoriasNosChefes || {})[f.id] !== undefined; const name = (bossRooms && bossRooms[f.id] || {}).name || f.id;
     if (won) { if (mem.bossLost) delete mem.bossLost[f.id]; log(`boss: beat ${name} in ${Math.round((Date.now() - f.t) / 1000)} s. From now on its loot is collected without a fight`); }
-    else { (mem.bossLost = mem.bossLost || {})[f.id] = { power: partyPower() }; log(`boss: lost to ${name}; next try at ${Math.ceil(partyPower() * 1.12)} power`); }
+    else { const top = Math.max(...party().members.map((m) => m.level)); (mem.bossLost = mem.bossLost || {})[f.id] = { power: partyPower(), top }; log(`boss: lost to ${name}; next try at ${partyPower() ? Math.ceil(partyPower() * 1.12) + ' power or ' : ''}top level ${top + 3}`); }
     saveMem();
+  }
+  // The game itself gives up only when a fight would take over an hour. After 10 min (the longest win measured took
+  // under 5) the script stops its own fight and goes back to hunting; bossSettled then notes it as lost.
+  async function bossTooLong() {
+    const f = mem.bossFight; if (!f || !f.from || Date.now() - f.t < 600000 || userBusy() || S().progress.mapaAntigo || S().progress.torre || S().progress.roomId !== f.id || !due('bossLeave', 30000)) return;
+    log('boss: over 10 min without a win, back to hunting');
+    if (party().filaDeChefes) { const q = await openBossQueue(); if (q) { q.onParar(); await sleep(300); } await closeModals(); }
+    if (!(await goToRoom(f.from))) log('boss: could not leave the room, trying again');
   }
   // Boss rooms and the Tower can run at 1x, 2x or 3x; one button cycles through them and the game remembers it.
   // Set to 3x once: a speed the player picks afterwards stays.
@@ -2545,10 +2568,10 @@
     if (!due('bosses', 60000)) return;
     const h = await openBossQueue(); if (!h) { if (due('bossNoWindow', 600000)) log('boss: the queue window did not open'); await closeModals(); return; }
     bossRooms = {};
-    for (const [id, q] of Object.entries(h.mvpRooms)) { const m = h.monstros[q.mvpMonsterId]; if (m && !q.soDaTorre) bossRooms[id] = { name: m.name || id, level: m.level || 1, hp: m.hp, atk: m.atk, mvp: !!m.isMvp }; }
+    for (const [id, q] of Object.entries(h.mvpRooms)) { const m = h.monstros[q.mvpMonsterId]; if (m && !q.soDaTorre) bossRooms[id] = { name: m.name || id, level: m.level || 1, hp: m.hp, atk: m.atk, matk: m.matk, mvp: !!m.isMvp }; }
     const b = bossPlan();
     if (b.collect.length) { b.collect.splice(5); /* the queue holds 5 */ h.onCacar(b.collect, false); log(`boss: collecting ${b.collect.map((id) => bossRooms[id].name).join(', ')} while hunting`); }
-    else if (b.fight && !busy()) { mem.bossFight = { id: b.fight.id, t: Date.now() }; saveMem(); h.onCacar([b.fight.id], false); log(`boss: fighting ${bossRooms[b.fight.id].name} (about ${b.fight.secs} s)`); }
+    else if (b.fight && !busy()) { const p0room = S().progress.roomId; mem.bossFight = { id: b.fight.id, t: Date.now(), from: p0room }; if (b.fight.risky) mem.bossTryAt = Date.now(); saveMem(); h.onCacar([b.fight.id], false); log(`boss: fighting ${bossRooms[b.fight.id].name} (about ${b.fight.secs} s${b.fight.risky ? ', a harder one: one try' : ''})`); }
     await sleep(300);
     if (anyModalOpen() && !inBossRoom()) await closeModals();
   }
@@ -2665,7 +2688,7 @@
       if (ph !== 'town' && ph !== 'playing') { status = 'phase: ' + ph; if (cfg.features.popups) await taskPopups(); return; }
       const F = cfg.features;
       if (ph === 'playing' && inBossRoom()) { // a boss fight: hands off until it is over
-        status = S().progress.mapaAntigo ? 'Treasure Map run: everything else waits' : 'boss fight: everything else waits'; lastAliveCount = null; modeSeg = null; if (F.bosses) await fightSpeed(); if (F.popups) await taskPopups(); return;
+        status = S().progress.mapaAntigo ? 'Treasure Map run: everything else waits' : 'boss fight: everything else waits'; lastAliveCount = null; modeSeg = null; if (F.bosses) { await fightSpeed(); await bossTooLong(); } if (F.popups) await taskPopups(); return;
       }
       trackWipes(); trackPotions(); trackMode();
       doing = 'dialogs and pop-ups'; if (F.popups) await taskPopups();
