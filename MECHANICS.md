@@ -74,7 +74,7 @@ late talent.
 | | Mechanic | State | Game names |
 |---|---|---|---|
 | [x] | Quests, requests, dailies | swapping a daily costs zeny: never | `botao-missoes` `iniciarMissao` `resgatarMissao` `aceitarPedido` `entregarPedido` `entregarDiaria` `trocarDiaria` |
-| [~] | Season pass is claimed; **attendance is not** (no code for it yet) | | `coletarPresenca` `resgatarDegrau` `resgatarTudoDaTemporada` `resgatarAtrasados` |
+| [x] | Season pass and attendance are claimed (today's cell only, costs nothing) | | `coletarPresenca` `resgatarDegrau` `resgatarTudoDaTemporada` `resgatarAtrasados` |
 | [x] | Codex, gear Codex, Bestiary | | `codex` `botao-codex` `botao-bestiario` `abrirDegrau` `abrirDegrauDeConjunto` `entregarEmpilhavel` `entregarPeca` `entregarTudoNoCodex` `entregarOuGuardar` `entregarMarcosDoCodex` |
 | [-] | Looks: hair, colors, aura, titles | no effect on fights | `botao-visual` `pintarCostume` `escolherAura` `escolherTitulo` |
 | [-] | Account and guide windows | the player's | `botao-conta` `botao-guia` |
