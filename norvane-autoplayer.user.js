@@ -1778,75 +1778,160 @@
     return cfg.plan.map((pl, i) => ({ i, pl, m: by[i] || null }));
   }
   // ---- hunting mode, measured ----
-  // Which of the three is best depends on the map, the party and its gear, so each is tried twice for 4 min
-  // (the first 45 s after a switch do not count). The score is kills/h minus what the potions cost: in the game's
-  // engine Spread always kills fastest, but where monsters hit hard it can drink 1M zeny/h more than Together.
-  // A clearly worse mode is out after 90 s, a wipe drops a mode. The chosen mode stays measured, so the choice
-  // follows the party. Another party, the SP-potion rule, 15% more power or 2 days start a new test.
+  // Which mode is best depends on the map, the party and its gear, and that drifts, so it is re-measured for as long
+  // as the map is hunted. A window is 4 min (the first 45 s after a switch do not count). The score is base exp/h of
+  // the fielded members (zeny/h when zeny is short) minus potion cost and deaths. One record per map: each mode's
+  // windows add up (the last 12 or so), and the choice moves only when another mode is ahead by more than the noise.
+  // Every other mode gets one window per 2 h of hunting there (6 h when over 25% behind). A changed setup (party,
+  // 5 levels, skills, rotation, gear, enchant, puller, healer, SP potion rule) makes the old results a first guess.
   const MODES = ['espalhado', 'junto', 'puxar']; // in test order: Spread is the fastest
-  const MODE_MS = 4 * 60000, MODE_ROUNDS = 2, MODE_HOLD = 10 * 60000;
+  const ARMS = [...MODES, 'puxar2'];             // puxar2 = Puller with the other melee member, tried once per setup
+  const gameMode = (a) => (a === 'puxar2' ? 'puxar' : a);
+  const MODE_MS = 4 * 60000, MODE_INIT = 2, MODE_HOLD = 10 * 60000, MODE_NMAX = 12;
+  const MODE_EVERY = 2 * 3600e3, MODE_EVERY_FAR = 6 * 3600e3, MODE_CHASE = 30 * 60000; // of hunting on that map
+  const MODE_NOISE = 0.11;                       // one window of the same mode swings by this much (live)
   const MODE_COST = { rich: 0.25, ok: 0.5, low: 1 }; // weight of potion cost / income against speed
-  const modeKey = () => [S().progress.roomId, fieldMembers().map((m) => m.jobId).sort().join('+'), (mem.spThrift || {}).on ? 'thrift' : 'full'].join('|');
+  const modeRefused = {};                        // game mode or 'puller' -> retry after (the game said no)
+  const refused = (k) => (modeRefused[k] || 0) > Date.now();
+  // The puller the party would have anyway: the plan's tank, or without lineup the one already chosen.
+  function mainPuller() {
+    const tank = cfg.features.lineup ? (planSlots().find((s) => s.pl.tank) || {}).m : null;
+    return tank && fieldMembers().some((m) => m.id === tank.id) && tank.jobId !== 'novice' ? tank : fieldMembers().find((m) => m.puxadorEscolhido) || null;
+  }
+  function altPuller() {
+    const main = cfg.features.lineup && cfg.features.huntMode && mainPuller(); if (!main) return null;
+    return fieldMembers().filter((m) => m.id !== main.id && ['guardian', 'merchant', 'shade'].includes(lineOf(m))).sort((a, b) => b.maxHp - a.maxHp)[0] || null;
+  }
+  // The arm the party is hunting in right now. null: Together anchored on the other puller, not comparable.
+  function currentArm() {
+    const md = party().modoDeCacada || 'junto', alt = altPuller();
+    if (!alt || !alt.puxadorEscolhido) return md;
+    return md === 'puxar' ? 'puxar2' : md === 'junto' ? null : md;
+  }
+  // What the results depend on. Kept small: one of these per map in localStorage.
+  const hash = (t) => [...t].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7).toString(36);
+  function setupNow() {
+    const m = {};
+    for (const c of fieldMembers()) {
+      const lo = c.loadout || {}, w = wornIn(c, 'weapon');
+      const worn = Object.values(c.equipped || {}).map((id) => (c.equipmentInventory || []).find((e) => e.instanceId === id)).filter(Boolean);
+      m[c.id] = {
+        j: key(c), l: c.level, s: Object.assign({}, c.skillLevels),
+        r: hash([...(lo.rotation || []).filter((e) => e.enabled !== false).map((e) => e.skillId), '|', ...(lo.supportSlots || [])].join()),
+        g: worn.map((e) => hash(e.itemId)), w: w ? hash(w.itemId) : '', f: worn.reduce((a, e) => a + (e.refineLevel || 0), 0), wf: w ? w.refineLevel || 0 : 0,
+        a: w ? (w.affixes || []).reduce((a, x) => a + (/_percent$/.test(x.kind) ? x.value : 0), 0) : 0,
+        e: ENCH_SLOTS.reduce((a, k) => a + (wears(c, k) && (enchOf(c, k) || {}).tipo === ENCH_WANT ? enchOf(c, k).valor : 0), 0),
+      };
+    }
+    const tank = mainPuller();
+    return { m, p: tank ? tank.id : '', h: hasHealer(fieldMembers()) || ((party().mercenaria || {}).segundos || 0) > 0, s: !!(mem.spThrift || {}).on };
+  }
+  // Why setup b needs new tests after a ('' = ordinary drift: a level or four, one refine, a piece or two, a few points).
+  function setupDiff(a, b) {
+    const ids = Object.keys(a.m).sort();
+    if (ids.join() !== Object.keys(b.m).sort().join() || ids.some((i) => a.m[i].j !== b.m[i].j)) return 'party';
+    const any = (f) => ids.some((i) => f(a.m[i], b.m[i]));
+    if (any((o, n) => Math.abs(n.l - o.l) >= 5)) return 'levels';
+    if (any((o, n) => o.r !== n.r)) return 'rotation';
+    if (any((o, n) => [...new Set([...Object.keys(o.s), ...Object.keys(n.s)])].reduce((q, k) => q + Math.abs((n.s[k] || 0) - (o.s[k] || 0)), 0) >= 5)) return 'skills';
+    if (any((o, n) => o.w !== n.w)) return 'weapon';
+    if (any((o, n) => n.g.filter((x) => !o.g.includes(x)).length >= 3)) return 'gear';
+    if (any((o, n) => Math.abs(n.f - o.f) >= 5 || Math.abs(n.wf - o.wf) >= 2)) return 'refine';
+    if (any((o, n) => Math.abs(n.a - o.a) >= 5)) return 'weapon affix';
+    if (any((o, n) => Math.abs(n.e - o.e) >= 0.2)) return 'enchant';
+    return a.p !== b.p ? 'puller' : a.h !== b.h ? 'healer' : a.s !== b.s ? 'SP potions' : '';
+  }
+  // A mode picked on two other maps by the same party, and no other, is where a new map starts. It is still measured.
+  function modeHabit() {
+    const ids = fieldMembers().map((m) => m.id).sort().join(), here = S().progress.roomId;
+    const won = Object.entries(mem.modes || {}).filter(([r, x]) => r !== here && x.done && Object.keys(x.fp.m).sort().join() === ids).map(([, x]) => x.pick);
+    return won.length >= 2 && new Set(won).size === 1 ? won[0] : null;
+  }
   function modeRec() {
-    if (mem.modesV !== 2) { mem.modes = {}; mem.modesV = 2; } // older results have no potion cost
-    const k = modeKey(); let x = mem.modes[k];
-    if (!x || Date.now() - x.t > 48 * 3600e3 || (x.power && partyPower() > x.power * 1.15)) {
-      for (const o of Object.keys(mem.modes)) if (Date.now() - mem.modes[o].t > 48 * 3600e3) delete mem.modes[o];
-      x = mem.modes[k] = { t: Date.now(), power: partyPower(), m: {} };
+    if (mem.modesV !== 3) { mem.modes = {}; mem.modesV = 3; } // older results scored kills: they cannot be compared
+    const room = S().progress.roomId, now = Date.now(), fp = setupNow();
+    let x = mem.modes[room];
+    if (!x) {
+      const old = Object.keys(mem.modes).sort((a, b) => mem.modes[b].t - mem.modes[a].t);
+      for (const r of old.filter((r, i) => i >= 29 || now - mem.modes[r].t > 14 * 86400e3)) delete mem.modes[r];
+      const start = modeHabit() || party().modoDeCacada || 'junto';
+      x = mem.modes[room] = { t: now, fp, fpT: now, h: 0, m: {}, pick: start, pickT: 0, why: 'first guess' };
+      saveMem(); return x;
+    }
+    const why = now - x.t > 48 * 3600e3 ? 'not hunted for 2 days' : setupDiff(x.fp, fp);
+    // Gear often changes in steps: after one new test, the next waits 30 min (another party does not).
+    if (why && (why === 'party' || now - x.fpT >= 30 * 60000 || now - x.t > 48 * 3600e3)) {
+      for (const a of Object.values(x.m)) Object.assign(a, { n: 0, last: 0, old: true, bad: false, at: x.h });
+      Object.assign(x, { t: now, fp, fpT: now, done: false, why: `new setup (${why})` }); saveMem();
+      log(`mode: ${why} changed: testing ${roomName(room)} again`);
     }
     return x;
   }
   const perH = (a, f) => (a && a.ms ? (a[f] || 0) / (a.ms / 3600e3) : 0);
-  // Scores of the modes measured on a map, in kills/h; K is the fastest one, the yardstick for "clearly".
+  // Scores of the arms measured with the current setup; K is the best raw rate, the yardstick for "ahead" and "behind".
   function modeScores(x) {
-    const ms = MODES.filter((m) => (x.m[m] || {}).ms), w = MODE_COST[mem.cashMode || 'ok'];
-    const K = Math.max(1, ...ms.map((m) => perH(x.m[m], 'k'))), all = { ms: 0, g: 0 };
+    const ms = ARMS.filter((m) => (x.m[m] || {}).ms && x.m[m].n), w = MODE_COST[mem.cashMode || 'ok'];
+    const top = (f) => Math.max(0, ...ms.map((m) => perH(x.m[m], f))), all = { ms: 0, g: 0 };
     for (const m of ms) { all.ms += x.m[m].ms; all.g += x.m[m].g || 0; }
     const income = Math.max(cashLine(), perH(all, 'g'));
-    const of = (a) => perH(a, 'k') * Math.max(0.5, 1 - 0.02 * perH(a, 'd')) - w * K * perH(a, 'c') / income; // each death/h costs 2%
-    return { K, income, w, of, s: Object.fromEntries(ms.map((m) => [m, of(x.m[m])])) };
+    // Zeny short, or nobody left to level: net zeny/h. Otherwise exp/h, each death/h costing 2% on top of its exp.
+    const zeny = (mem.cashMode === 'low') || !top('e'), K = Math.max(1, top(zeny ? 'g' : 'e'));
+    const of = (a) => (zeny ? perH(a, 'g') - perH(a, 'c') : perH(a, 'e') * Math.max(0.5, 1 - 0.02 * perH(a, 'd')) - w * K * perH(a, 'c') / income);
+    return { K, of, s: Object.fromEntries(ms.map((m) => [m, of(x.m[m])])) };
+  }
+  const openArms = (x) => ARMS.filter((a) => !(x.m[a] || {}).bad && !refused(gameMode(a)) && (a !== 'puxar2' || (altPuller() && !refused('puller'))));
+  const armN = (x, a) => (x.m[a] || {}).n || 0;
+  // The next arm to measure and how much hunting is left until then (0: now).
+  function nextTest(x) {
+    const arms = openArms(x), { K, s } = modeScores(x), top = Math.max(...arms.filter((a) => armN(x, a)).map((a) => s[a]));
+    const far = (a) => armN(x, a) > 0 && s[a] < top - 0.25 * K;
+    const first = arms.filter((a) => a !== 'puxar2' && armN(x, a) < MODE_INIT && !far(a)).sort((a, b) => armN(x, a) - armN(x, b) || (b === x.pick) - (a === x.pick));
+    if (first.length) return { arm: first[0], in: 0, first: true };
+    if (arms.includes('puxar2') && !armN(x, 'puxar2') && arms.includes('puxar') && !far('puxar')) return { arm: 'puxar2', in: 0, first: true };
+    let next = null;
+    for (const a of arms) {
+      if (a === x.pick || a === 'puxar2') continue;
+      // Its last window beat the chosen mode: look again soon, the sum may still be catching up.
+      const every = (x.m[a] || {}).last > s[x.pick] ? MODE_CHASE : far(a) ? MODE_EVERY_FAR : MODE_EVERY;
+      const left = ((x.m[a] || {}).at || 0) + every - x.h; // the most overdue first, so a window in progress is not cut off
+      if (!next || left < next.in) next = { arm: a, in: left };
+    }
+    return next && { arm: next.arm, in: Math.max(0, next.in) };
+  }
+  // Move the choice only when another arm is ahead by more than the spread its windows can tell apart.
+  function modeSettle(x) {
+    const arms = openArms(x), t = nextTest(x); if (t && t.first) return;
+    const { K, s } = modeScores(x), got = arms.filter((a) => armN(x, a)).sort((a, b) => s[b] - s[a]); if (!got.length) return;
+    const cur = got.includes(x.pick) ? x.pick : null, margin = (a) => MODE_NOISE * Math.sqrt(1 / armN(x, a) + 1 / armN(x, cur)) * K;
+    const best = cur ? got.find((a) => s[a] - s[cur] > margin(a)) || cur : got[0];
+    const lead = cur && best !== cur ? `ahead of ${HUNT_LABEL[cur]} by ${Math.round((100 * (s[best] - s[cur])) / K)}%` : '';
+    if (best !== x.pick && (!cur || Date.now() - x.pickT > MODE_HOLD)) Object.assign(x, { pick: best, pickT: Date.now(), why: lead || 'best measured' });
+    else if (best === x.pick) x.why = got.length < 2 ? 'the only one measured' : got[0] === x.pick ? 'best measured' : `${HUNT_LABEL[got[0]]} ahead within the noise: tie`;
   }
   // Boss rooms, Treasure Maps and the Tower are not hunts.
   const calmRoom = () => { const r = S().progress.roomId; return !/^(mini_|mvp_|mapa_)/.test(r) && (!roomsLive || !!roomsLive[r]); };
-  const roomAtk = (id) => { const D = data(), r = roomsLive && roomsLive[id], l = D && r && r.mobIds ? r.mobIds.map((i) => D.monsters[i]).filter(Boolean) : []; return l.length ? l.reduce((a, m) => a + (m.atk || 0), 0) / l.length : null; };
-  // With the same party, a mode that won clearly on two maps, and lost on none, goes straight on elsewhere,
-  // unless the monsters hit over 35% harder than on any of those maps or the potions eat the gain.
-  function modeHabit() {
-    const [here, ...rest] = modeKey().split('|'), tail = rest.join('|'), won = {}; let atk = 0;
-    for (const [k, x] of Object.entries(mem.modes || {})) {
-      const [room, ...r] = k.split('|');
-      if (r.join('|') !== tail || Date.now() - x.t > 48 * 3600e3 || !MODES.every((m) => (x.m[m] || {}).n || (x.m[m] || {}).bad)) continue;
-      const { K, s } = modeScores(x), l = MODES.filter((m) => !x.m[m].bad).sort((a, b) => s[b] - s[a]); if (!l.length) continue;
-      won[l[0]] = (won[l[0]] || 0) + (l.length < 2 || s[l[0]] - s[l[1]] >= 0.2 * K ? 1 : 0);
-      atk = Math.max(atk, roomAtk(room) || 0);
-    }
-    const ks = Object.keys(won); if (ks.length !== 1 || won[ks[0]] < 2) return null;
-    const a = roomAtk(here); if (a && atk && a > 1.35 * atk) return null;
-    const x = (mem.modes || {})[modeKey()], y = x && x.m[ks[0]];
-    if (y && y.ms) { const q = modeScores(x); if (q.w * perH(y, 'c') / q.income > 0.25) return null; }
-    return ks[0];
+  // No test starts while the hunt is about to be left or something is collected on the side.
+  function testBlocked() {
+    const p = party(), d = lastDecision && /^daily quest.*about (\d+) min/.exec(lastDecision.why);
+    return !!(S().progress.torre || p.filaDeChefes || (p.filaRepetindo || []).length || mem.bossFight || (d && +d[1] < 15));
   }
-  function modeTarget() {
+  function armTarget() {
     if (cfg.huntMode !== 'auto') return cfg.huntMode;
-    const cur = party().modoDeCacada || 'junto';
-    if (!calmRoom()) return cur;
-    const x = modeRec(); const n = (m) => (x.m[m] || {}).n || 0;
-    const open = MODES.filter((m) => !(x.m[m] || {}).bad);
-    if (!open.length) return 'junto';
-    const done = open.every((m) => n(m)), habit = done ? null : modeHabit(); if (habit && open.includes(habit)) return habit;
-    // A mode 25% behind the best after one round is out: no second round.
-    const { K, s } = modeScores(x), top = Math.max(...open.map((m) => (n(m) ? s[m] : -Infinity)));
-    const todo = open.filter((m) => n(m) < MODE_ROUNDS && !(n(m) && s[m] < top - 0.25 * K)).sort((a, b) => n(a) - n(b) || MODES.indexOf(a) - MODES.indexOf(b));
-    if (todo.length && !x.pick) return todo[0];
-    const best = open.filter(n).sort((a, b) => s[b] - s[a])[0]; if (!best) return open[0];
-    // Settled: another mode must be 5% better, and a choice stands for 10 min.
-    if (!x.pick || !open.includes(x.pick)) { x.pick = best; x.pickT = Date.now(); saveMem(); }
-    else if (best !== x.pick && s[best] - s[x.pick] > 0.05 * K && Date.now() - x.pickT > MODE_HOLD) {
-      log(`mode: ${HUNT_LABEL[x.pick]} -> ${HUNT_LABEL[best]} on ${roomName(S().progress.roomId)} (${modeLine(x)})`); x.pick = best; x.pickT = Date.now(); saveMem();
-    }
-    return x.pick;
+    const cur = currentArm() || 'junto';
+    if (!calmRoom() || fieldMembers().length < 3) return cur;
+    const x = modeRec(), open = openArms(x); if (!open.length) return 'junto';
+    const pick = open.includes(x.pick) ? x.pick : 'junto';
+    const t = testBlocked() ? null : nextTest(x);
+    return t && !t.in ? t.arm : pick;
   }
-  const modeLine = (x) => MODES.filter((m) => (x.m[m] || {}).ms).map((m) => `${HUNT_LABEL[m]} ${fmtN(perH(x.m[m], 'k'))} kills/h, ${fmtN(perH(x.m[m], 'c'))} z/h potions`).join(' · ');
+  const modeTarget = () => gameMode(armTarget());
+  // Who has to be the chosen puller for the wanted arm (it also anchors Together). null: leave it.
+  function pullerWant() {
+    const arm = armTarget(), alt = altPuller();
+    const who = arm === 'puxar2' ? alt : arm === 'puxar' || (alt && alt.puxadorEscolhido) ? mainPuller() : null;
+    return who && !who.puxadorEscolhido && !refused('puller') ? who : null;
+  }
+  const modeLine = (x) => ARMS.filter((m) => (x.m[m] || {}).ms && x.m[m].n).map((m) => `${HUNT_LABEL[m]} ${fmtN(perH(x.m[m], 'e'))} exp/h, ${fmtN(perH(x.m[m], 'c'))} z/h potions`).join(' · ');
   // The game counts potion spending per hunt and starts over at 0: add up the steps.
   let potSpent = 0, potSeen = null;
   function trackPotions() {
@@ -1856,33 +1941,52 @@
   }
   const incomeNow = () => ((party().contadores || {}).zenyGanho || 0) - soldOff;
   let modeSeg = null;
+  // Quest hand-ins pay a lump of exp that no mode earned: a window with one (counted by the game, or a tracker
+  // button the script clicked) is thrown away and measured again.
+  const turnIns = () => { const c = party().contadores || {}; return (c.diariasEntregues || 0) + (c.semanaisEntregues || 0) + (party().missoesResgatadas || []).length; };
+  // Base exp of the fielded members, level-ups included.
+  const expNow = () => Object.fromEntries(fieldMembers().map((m) => [m.id, [!!m.renascido, expSoFar(baseTable(m), m.level, m.exp)]]));
   function trackMode() {
     if (cfg.huntMode !== 'auto' || phase() !== 'playing' || !calmRoom() || fieldMembers().length < 3) { modeSeg = null; return; }
-    const key = modeKey(), mode = party().modoDeCacada || 'junto', now = Date.now(), alive = fieldMembers().filter((m) => m.alive).length;
-    const kills = totalKills(party()), start = () => ({ k: kills, c0: potSpent, g0: incomeNow(), t0: now, d: 0 });
-    if (!modeSeg || modeSeg.key !== key || modeSeg.mode !== mode || now - modeSeg.seen > 60000) { modeSeg = { key, mode, from: now + 45000, k: null, d: 0, alive, seen: now }; return; }
+    const x = modeRec(), room = S().progress.roomId, arm = currentArm(), now = Date.now(), alive = fieldMembers().filter((m) => m.alive).length;
+    const gap = modeSeg && modeSeg.room === room ? now - modeSeg.seen : Infinity;
+    if (gap < 60000) x.h += gap; // hours of hunting on this map drive the re-tests
+    x.t = now;
+    const start = () => ({ e0: expNow(), q0: turnIns(), c0: potSpent, g0: incomeNow(), t0: now, d: 0 });
+    if (!arm || gap > 60000 || modeSeg.arm !== arm || modeSeg.fpT !== x.fpT) { modeSeg = { room, arm, fpT: x.fpT, from: now + 45000, d: 0, alive, seen: now }; return; }
     if (alive < modeSeg.alive) modeSeg.d += modeSeg.alive - alive;
     modeSeg.alive = alive; modeSeg.seen = now;
     if (now < modeSeg.from) return;
-    if (modeSeg.k === null) { Object.assign(modeSeg, start()); return; }
-    const x = modeRec(), a = x.m[mode] || { n: 0, k: 0, ms: 0, d: 0, c: 0, g: 0 }, ms = now - modeSeg.t0;
-    const seg = { ms, k: kills - modeSeg.k, c: potSpent - modeSeg.c0, g: Math.max(0, incomeNow() - modeSeg.g0), d: modeSeg.d };
+    const cur = expNow();
+    if (!modeSeg.e0 || turnIns() !== modeSeg.q0 || lastTurnIn >= modeSeg.t0 || Object.entries(modeSeg.e0).some(([id, v]) => !cur[id] || cur[id][0] !== v[0])) { Object.assign(modeSeg, start()); return; }
+    const a = x.m[arm] || { n: 0 }, ms = now - modeSeg.t0;
+    const seg = { ms, e: Object.entries(modeSeg.e0).reduce((q, [id, v]) => q + cur[id][1] - v[1], 0), c: potSpent - modeSeg.c0, g: Math.max(0, incomeNow() - modeSeg.g0), d: modeSeg.d };
     if (ms < MODE_MS) {
-      if (a.n || ms < 90000 || !MODES.some((m) => m !== mode && (x.m[m] || {}).n)) return;
+      if (a.n || ms < 90000 || mem.cashMode === 'low' || !MODES.some((m) => m !== arm && armN(x, m))) return;
       const q = modeScores(x); if (q.of(seg) > Math.max(...Object.values(q.s)) - 0.4 * q.K) return; // far behind: 90 s is enough
     }
-    const settled = !!x.pick;
-    if (a.n >= MODE_ROUNDS) for (const f of ['ms', 'k', 'c', 'g', 'd']) a[f] *= 0.5; // newer rounds weigh more
-    for (const f of ['ms', 'k', 'c', 'g', 'd']) a[f] = (a[f] || 0) + seg[f];
-    a.n++; x.m[mode] = a; saveMem();
-    const t = modeTarget();
-    if (!settled && x.pick) log(`mode test on ${roomName(S().progress.roomId)}: ${modeLine(x)} -> ${HUNT_LABEL[t]}`);
+    if (!a.n) Object.assign(a, { ms: 0, e: 0, c: 0, g: 0, d: 0, old: false });
+    if (a.n >= MODE_NMAX) { for (const f of ['ms', 'e', 'c', 'g', 'd']) a[f] *= (MODE_NMAX - 1) / MODE_NMAX; a.n = MODE_NMAX - 1; } // older windows fade
+    for (const f of ['ms', 'e', 'c', 'g', 'd']) a[f] += seg[f];
+    a.n++; a.at = x.h; a.t = now; x.m[arm] = a; a.last = Math.round(modeScores(x).of(seg));
+    modeSettle(x);
+    const t = nextTest(x);
+    if (!x.done && !(t && t.first)) { x.done = true; log(`mode test on ${roomName(room)}: ${modeLine(x)} -> ${HUNT_LABEL[x.pick]}`); }
+    saveMem();
     Object.assign(modeSeg, start());
   }
   function modeWiped() { // called on a wipe
-    if (cfg.huntMode !== 'auto' || !calmRoom()) return;
-    const mode = party().modoDeCacada || 'junto'; if (mode === 'junto') return; // Together is the safe fallback
-    const x = modeRec(); (x.m[mode] = x.m[mode] || { n: 0, k: 0, ms: 0, d: 0, c: 0, g: 0 }).bad = true; saveMem(); log(`mode: ${HUNT_LABEL[mode]} dropped on this map after a wipe`);
+    if (cfg.huntMode !== 'auto' || !calmRoom() || fieldMembers().length < 3) return;
+    const arm = currentArm(); if (!arm || arm === 'junto') return; // Together is the safe fallback
+    const x = modeRec(); (x.m[arm] = x.m[arm] || { n: 0, at: x.h }).bad = true;
+    if (x.pick === arm) Object.assign(x, { pick: 'junto', pickT: Date.now(), why: 'wipe in the other mode' });
+    saveMem(); log(`mode: ${HUNT_LABEL[arm]} dropped on this map after a wipe`);
+  }
+
+  // Set something in the party window and read it back from the game; one retry.
+  async function accepted(set, took) {
+    for (let i = 0; i < 2; i++) { set(); await sleep(200); if (took()) return true; }
+    return false;
   }
 
   // What the party task would change right now (also shown in the panel's "Up next").
@@ -1915,9 +2019,7 @@
       toAdd = freeField && benched.length ? [benched[0]] : [];
       wantCreate = canCreate && freeField && !toAdd.length;
     }
-    const tank = (slots.find((s) => s.pl.tank) || {}).m;
-    const wantPuller = cfg.features.lineup && modeTarget() === 'puxar' && tank && tank.jobId !== 'novice'
-      && wantIds.has(tank.id) && field.length >= 2 && !tank.puxadorEscolhido ? tank : null;
+    const wantPuller = cfg.features.lineup && field.length >= 2 ? pullerWant() : null;
     const rosterFull = cfg.features.create && missing.length > 0 && p.members.length >= rosterCap(p);
     const lv = field.map((m) => m.level);
     const gap = Math.max(...lv) - Math.min(...lv);
@@ -1927,7 +2029,7 @@
     const leader = leaderMode ? field.find((m) => m.id === p.leaderId) : null;
     const leadTo = gap >= cfg.catchUpGap || (leaderMode && gap >= 5 && (!leader || leader.level - low.level >= 3)) ? low : null;
     const wantLeader = cfg.features.leader && field.length > 1 && (leadTo ? !(leaderMode && p.leaderId === low.id) : (leaderMode && gap < 5));
-    const wantMode = cfg.features.huntMode && field.length >= 3 && (p.modoDeCacada || 'junto') !== modeTarget();
+    const wantMode = cfg.features.huntMode && field.length >= 3 && (p.modoDeCacada || 'junto') !== modeTarget() && !refused(modeTarget());
     return { p, field, slots, missing, freeField, want, toAdd, toBench, wantCreate, wantPuller, rosterFull, gap, low, leaderMode, leadTo, wantLeader, wantMode };
   }
 
@@ -1974,8 +2076,17 @@
       pw().onToggleHunting(m.id); await sleep(200);
       log(`party: ${m.name} joins the field${hunting(m.id) ? '' : ' (refused)'}`);
     }
-    if (w.wantPuller && pw().onEscolherPuxador) { pw().onEscolherPuxador(w.wantPuller.id); await sleep(150); log(`party: ${w.wantPuller.name} set as puller`); }
-    if (w.wantMode) { const md = modeTarget(); pw().onSetModoDeCacada(md); log('party: hunting mode -> ' + HUNT_LABEL[md]); await sleep(200); }
+    if (w.wantPuller && pw().onEscolherPuxador) {
+      const id = w.wantPuller.id;
+      if (await accepted(() => pw().onEscolherPuxador(id), () => party().members.some((m) => m.id === id && m.puxadorEscolhido))) log(`party: ${w.wantPuller.name} set as puller`);
+      else { modeRefused.puller = Date.now() + 15 * 60000; log(`party: the game refused ${w.wantPuller.name} as puller`); }
+    }
+    if (w.wantMode) {
+      const md = modeTarget(), x = cfg.huntMode === 'auto' && (mem.modes || {})[S().progress.roomId], t = x && nextTest(x);
+      const why = !x ? '' : t && !t.in && gameMode(t.arm) === md ? ` (test on ${roomName(S().progress.roomId)})` : ` (${x.why})`;
+      if (await accepted(() => pw().onSetModoDeCacada(md), () => (party().modoDeCacada || 'junto') === md)) log('party: hunting mode -> ' + HUNT_LABEL[md] + why);
+      else { modeRefused[md] = Date.now() + 15 * 60000; log(`party: the game refused hunting mode ${HUNT_LABEL[md]}`); }
+    }
     if (w.wantLeader) {
       if (w.leadTo) { pw().onSetLeader(w.low.id); log(`party: ${w.low.name} leads (65% exp) to catch up, gap ${w.gap}`); }
       else { pw().onSetLeader(w.p.leaderId); log('party: exp back to even split'); }
@@ -2869,7 +2980,7 @@
   }
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const planOfPeek = (m) => (mem.planOf[m.id] !== undefined ? cfg.plan[mem.planOf[m.id]] || null : null);
-  const HUNT_LABEL = { puxar: 'Puller', junto: 'Together', espalhado: 'Spread' };
+  const HUNT_LABEL = { puxar: 'Puller', junto: 'Together', espalhado: 'Spread', puxar2: 'Puller (other member)' };
 
   // Set pieces worn, per family; `best` = highest family worn.
   function gearOf(m) {
@@ -3058,7 +3169,7 @@
     talents: 'Buy talent levels: best value per zeny for your roles',
     codex: 'Turn in Codex materials and spare gear; open paid tiers',
     bestiary: 'Collect Bestiary milestones as they are reached; make short trips to maps where a zeny milestone (level x 5,000 per species) is close',
-    huntMode: 'Set the party hunting mode (3+ hunters); auto tries Together, Puller and Spread on each map and keeps the fastest',
+    huntMode: 'Set the party hunting mode (3+ hunters); auto tries Together, Puller and Spread on each map, keeps the one with the most exp and re-checks it (Maps tab)',
     lineup: 'Field = plan characters by priority (bench the rest when a plan character needs the seat); Crusader set as puller',
   };
   const TABS = [['overview', 'Overview'], ['party', 'Party'], ['maps', 'Maps'], ['plan', 'Plan'], ['upg', 'Upgrades'], ['log', 'Log'], ['settings', 'Settings']];
@@ -3155,6 +3266,18 @@
     h += '</table>';
     if (lockedHidden || showLocked) h += `<div style="margin-top:4px"><button data-a="locked">${showLocked ? 'Hide' : `Show ${lockedHidden} more`} locked maps</button></div>`;
     h += '<div class="n-dim" style="margin-top:6px">Green row = current map, blue row = chosen map. EXP maps give bonus exp; others give extra loot.</div>';
+    return h + vModes();
+  }
+
+  // Measured hunting modes, most recently hunted map first.
+  function vModes() {
+    const rooms = mem.modesV === 3 ? Object.entries(mem.modes).sort((a, b) => b[1].t - a[1].t) : []; if (!rooms.length || cfg.huntMode !== 'auto') return '';
+    let h = '<h4>Hunting mode per map</h4>';
+    for (const [room, x] of rooms) {
+      const t = nextTest(x);
+      h += `<div class="n-card"><div class="n-hdr"><b>${esc(roomName(room))}</b><span class="n-dim">${HUNT_LABEL[x.pick]}: ${esc(x.why)} · ${!t ? 'no other mode to test' : `next test ${HUNT_LABEL[t.arm]} ${t.in ? `after ${fmtDur(t.in)} of hunting here` : 'now'}`}</span></div>
+        <table><tr><th>Mode</th><th>exp/h</th><th>Measured</th><th>Age</th></tr>${ARMS.filter((a) => x.m[a]).map((a) => { const q = x.m[a]; return `<tr class="${a === x.pick ? 'n-cur' : ''}"><td>${HUNT_LABEL[a]}</td><td>${q.ms ? fmtN(perH(q, 'e')) : ''}</td><td>${q.bad ? 'dropped (wipe)' : `${Math.round((q.ms || 0) / 60000)} min${q.old ? ' (old setup)' : ''}`}</td><td>${q.t ? fmtDur(Date.now() - q.t) : ''}</td></tr>`; }).join('')}</table></div>`;
+    }
     return h;
   }
 
