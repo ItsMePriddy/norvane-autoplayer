@@ -947,9 +947,13 @@
     else if (was === 'low' && z < 2 * line) mode = 'low';
     else if (z >= 4 * line && z >= 3 * cfg.zenyReserve && (net === null ? was === 'rich' : net >= 0)) mode = 'rich'; // income unknown: do not start spending
     else mode = 'ok';
+    mem.lowSoon = mode === 'low' && net > 0 && (2 * line - z) / net < 1 / 3;
     if (mode !== was) { mem.cashMode = mode; saveMem(); log(`cash: ${was} -> ${mode} (${fmtN(z)} z, line ${fmtN(line)}${net !== null ? `, ${fmtN(net)}/h` : ''})`); }
     return { mode, z, line, net };
   }
+  // Short enough on zeny to hunt for it. Not while the present income ends 'low' within 20 min (a purchase just emptied
+  // the purse): then spending waits, but map and hunting mode stay with exp.
+  const zenyShort = () => mem.cashMode === 'low' && !mem.lowSoon;
   // Rebirth reserve: the fee stays in hand for every planned character from this level on. Lv 97 -> 99 is still
   // 2.4M exp (about 50 h at 48k/h); six fees (7.71M) are 6.4 h of income at 1.2M/h, so it fills in time.
   const REBIRTH_FEE = 1285000, REBIRTH_SAVE_LV = 97;
@@ -1801,7 +1805,7 @@
   // 300k. Go there while that beats a fair hourly rate for the party's level; far below its level, twice that.
   function bestiaryPick(rows, lvAvg) {
     const D = data(), done = party().codexMortes; if (!D || !done || !roomsLive) return null;
-    const here = S().progress.roomId, low = cash().mode === 'low', fair = 8 * cashLine() * (low ? 0.5 : 1); let best = null;
+    const here = S().progress.roomId, low = !!cash() && zenyShort(), fair = 8 * cashLine() * (low ? 0.5 : 1); let best = null;
     // Exp is the bottleneck: with money enough, a trip keeps at least 90% of the best measured map's exp/h.
     const floor = low ? 0 : 0.9 * Math.max(0, ...rows.filter((r) => r.st === 'ok').map((r) => (mapRate(r.id) || {}).exp || 0));
     for (const r of rows) {
@@ -1937,7 +1941,7 @@
     for (const m of ms) { all.ms += x.m[m].ms; all.g += x.m[m].g || 0; }
     const income = Math.max(cashLine(), perH(all, 'g'));
     // Zeny short, or nobody left to level: net zeny/h. Otherwise exp/h, each death/h costing 2% on top of its exp.
-    const zeny = (mem.cashMode === 'low') || !top('e'), K = Math.max(1, top(zeny ? 'g' : 'e'));
+    const zeny = zenyShort() || !top('e'), K = Math.max(1, top(zeny ? 'g' : 'e'));
     const of = (a) => (zeny ? perH(a, 'g') - perH(a, 'c') : perH(a, 'e') * Math.max(0.5, 1 - 0.02 * perH(a, 'd')) - w * K * perH(a, 'c') / income);
     return { K, of, s: Object.fromEntries(ms.map((m) => [m, of(x.m[m])])) };
   }
@@ -1962,13 +1966,14 @@
   }
   // Move the choice only when another arm is ahead by more than the spread its windows can tell apart.
   function modeSettle(x) {
-    const arms = openArms(x), t = nextTest(x); if (t && t.first) return;
+    const arms = openArms(x), t = nextTest(x), early = !!(t && t.first); // first round: the best so far leads until all are measured
     const { K, s } = modeScores(x), got = arms.filter((a) => armN(x, a)).sort((a, b) => s[b] - s[a]); if (!got.length) return;
     const cur = got.includes(x.pick) ? x.pick : null, margin = (a) => MODE_NOISE * Math.sqrt(1 / armN(x, a) + 1 / armN(x, cur)) * K;
     const best = cur ? got.find((a) => s[a] - s[cur] > margin(a)) || cur : got[0];
     const lead = cur && best !== cur ? `ahead of ${HUNT_LABEL[cur]} by ${Math.round((100 * (s[best] - s[cur])) / K)}%` : '';
-    if (best !== x.pick && (!cur || Date.now() - x.pickT > MODE_HOLD)) Object.assign(x, { pick: best, pickT: Date.now(), why: lead || 'best measured' });
+    if (best !== x.pick && (!cur || early || Date.now() - x.pickT > MODE_HOLD)) Object.assign(x, { pick: best, pickT: early ? 0 : Date.now(), why: lead || 'best measured' });
     else if (best === x.pick) x.why = got.length < 2 ? 'the only one measured' : got[0] === x.pick ? 'best measured' : `${HUNT_LABEL[got[0]]} ahead within the noise: tie`;
+    if (early) x.why += ' so far, still testing';
   }
   // Boss rooms, Treasure Maps and the Tower are not hunts.
   const calmRoom = () => { const r = S().progress.roomId; return !/^(mini_|mvp_|mapa_)/.test(r) && (!roomsLive || !!roomsLive[r]); };
@@ -2025,7 +2030,7 @@
     const a = x.m[arm] || { n: 0 }, ms = now - modeSeg.t0;
     const seg = { ms, e: Object.entries(modeSeg.e0).reduce((q, [id, v]) => q + cur[id][1] - v[1], 0), c: potSpent - modeSeg.c0, g: Math.max(0, incomeNow() - modeSeg.g0), d: modeSeg.d };
     if (ms < MODE_MS) {
-      if (a.n || ms < 90000 || mem.cashMode === 'low' || !MODES.some((m) => m !== arm && armN(x, m))) return;
+      if (a.n || ms < 90000 || zenyShort() || !MODES.some((m) => m !== arm && armN(x, m))) return;
       const q = modeScores(x); if (q.of(seg) > Math.max(...Object.values(q.s)) - 0.4 * q.K) return; // far behind: 90 s is enough
     }
     if (!a.n) Object.assign(a, { ms: 0, e: 0, c: 0, g: 0, d: 0, old: false });
@@ -2659,7 +2664,7 @@
     const cu = catchUpPick(rows, field);
     if (cu) return cu;
     if (cfg.features.cash && cfg.mapMode === 'auto') {
-      const c = cash(); const l = c.mode === 'low' ? lootPick(eligible, lvAvg) : null;
+      const c = cash(); const l = zenyShort() ? lootPick(eligible, lvAvg) : null;
       if (l) return { room: l.r.id, why: `loot: zeny is short (${fmtN(c.z)}, back to exp at ${fmtN(2 * c.line)})${l.e.known ? `; about ${fmtN(l.e.zeny)}/h here${l.e.measured ? '' : ' (estimate)'}` : '; best loot per kill for its monster HP'}` };
     }
     // Gear: who lacks the set of the best family we can farm? Every map of it drops the same sets: take the most exp.
