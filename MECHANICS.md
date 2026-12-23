@@ -60,7 +60,7 @@ late talent.
 | [ ] | Boss profile | separate skills, potions and rest for boss fights; not looked at yet | `onPerfilChefeChange` `onToggleSoEmChefe` `onToggleSoSuporteEmChefe` |
 | [ ] | Dodge and fight-back switches, preferred target, traps | not measured yet | `onToggleNaoFogeDeArea` `onToggleNaoRevida` `onDefinirAlvoPreferido` `onAlternarArmadilha` |
 | [-] | Branches that summon a boss | 200k z for a mini, 1M z for an MVP, doubling each time that day: far too dear for 1-2 coins | `usarGalho` |
-| [ ] | **Arena** | from Lv 60: 5 fights a day, 1 coin and 20k z per win. Ranked against other players, so the player decides | `lutarNaArena` |
+| [x] | Arena | v1.18.0: 5 fights a day from Lv 60, bots first, 1 coin and 20k z per win. The player asked for it (ranked against others) | `lutarNaArena` |
 | [ ] | **Tower** | from Lv 70: a charge every 12 h, 2 kept. Pays Tower coins | `torre` `pagarAndar` `comprarFolhaDaTorre` `usarFolhaDaTorre` |
 | [ ] | **Relics** | from Lv 70, bought with Tower coins | `reliquias` `criarReliquia` `refinarReliquia` `trocarConjuntoDeReliquias` |
 | [x] | Treasure Maps | | `mapas_do_tesouro` `abrirMapaAntigo` `guardarMapaAntigo` |
@@ -119,8 +119,7 @@ Window plumbing: `onAba` `onAbrir` `onAbrirBicho` `onAbrirCampeao` `onAbrirFila`
 
 ## Next, in order
 
-1. Arena, if the player wants it: up to 5 coins a day.
-2. Tower and relics, before the party reaches Lv 70.
-3. Boss profile, then the dodge and target switches: free settings, never measured.
-4. Kitchen for MVP fights.
-5. Second enchant line, recycling spare costumes.
+1. Tower and relics, before the party reaches Lv 70.
+2. Boss profile, then the dodge and target switches: free settings, never measured.
+3. Kitchen for MVP fights.
+4. Second enchant line, recycling spare costumes.

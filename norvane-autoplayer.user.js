@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.17.0
+// @version      1.18.0
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.17.0';
+  const VERSION = '1.18.0';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -175,6 +175,7 @@
       refine: true,      // refine worn set gear while it is cheap
       bosses: true,      // fight each safe boss once, then collect the beaten ones off cooldown
       enchant: true,     // costumes and fixed-cast enchants on Wizards; MVP coins go there first
+      arena: true,       // the 5 daily Arena fights (1 MVP coin and 20k zeny per win)
       cards: true,       // socket useful cards, one of each to the album, recycle spares
       treasure: true,    // run Treasure Maps for armor fragments, or before the bag is full
       forge: true,       // craft missing set pieces, fuse, reroll weapon affixes, dismantle for fragments
@@ -2479,6 +2480,63 @@
     if (anyModalOpen() && !inBossRoom()) await closeModals();
   }
 
+  // ---- Arena (decoded) ----
+  // Up to 3 members from Lv 60, 5 fights a day, 1 MVP coin and 20k zeny per win. A loss costs half the points a win
+  // would have cost. Three opponents are offered, redrawing them is free, and bots fight at 55-70% strength. In the
+  // game's own simulator every team of three beat the bots 10 of 10; Crusader + Wizard + Knight or Hunter also won
+  // 4 of 4 against mixed player teams. Only the game's own buttons are pressed: it works out and reports each result.
+  const ARENA_ORDER = ['crusader', 'wizard', 'knight', 'hunter', 'priest'];
+  const arenaDay = () => new Date().toISOString().slice(0, 10);
+  function arenaTeam() {
+    const p = party(), own = (p.timeDaArena || []).filter((id) => p.members.some((m) => m.id === id && m.level >= 60));
+    if (own.length && own.length === p.timeDaArena.length && String(p.timeDaArena) !== mem.arenaTeam) return own; // the player's choice
+    const rank = (m) => { const i = ARENA_ORDER.indexOf(m.jobId); return isSecond(m.jobId) ? (i < 0 ? 5 : i) : 9; }, seen = new Set();
+    const l = p.members.filter((m) => m.level >= 60 && m.jobId !== 'novice').sort((a, b) => rank(a) - rank(b) || b.level - a.level);
+    const first = l.filter((m) => !seen.has(m.jobId) && seen.add(m.jobId));
+    return [...first, ...l.filter((m) => !first.includes(m))].slice(0, 3).map((m) => m.id);
+  }
+  function arenaReady() {
+    return (party().abertos || []).includes('mvp') && mem.arenaDone !== arenaDay() && !(mem.arenaNo > Date.now()) && arenaTeam().length === 3;
+  }
+  function arenaView() {
+    const box = $('.arena'); if (!box) return null;
+    const last = $$('.arena-eu span', box).map((e) => /^\D*(\d+)\s*\/\s*(\d+)\D*$/.exec(e.textContent)).filter(Boolean).pop(); // the rank line ("40/100 to Silver") comes before it
+    const foes = $$('.arena-adversario', box).map((e) => ({ bot: !!$('.arena-bot', e), points: +((/(\d+)\D*$/.exec(($('.inventory-price', e) || { textContent: '' }).textContent) || [])[1] || 9999), btn: $('button', e) }));
+    const bar = $$('.arena-bloco-titulo', box), note = $('.album-aviso', box);
+    return { used: last ? +last[1] : null, max: last ? +last[2] : 5, foes, save: bar[0] && $('button', bar[0]), redraw: bar[1] && $('button', bar[1]), note: note && note.style.visibility !== 'hidden' ? note.textContent.trim() : '' };
+  }
+  async function taskArena() {
+    const p = party();
+    if (!arenaReady() || anyModalOpen() || userBusy() || inBossRoom() || S().progress.torre || S().progress.mapaAntigo || p.filaDeChefes || mem.bossFight || !due('arena', 60000)) return;
+    const later = (why, h = 1) => { mem.arenaNo = Date.now() + h * 3600e3; saveMem(); log(`arena: ${why}; next try in ${h} h`); };
+    const nav = firstProps('onAbrir', (q) => typeof q.onLojaMvp === 'function'); if (!nav) { later('its menu was not found'); return; }
+    nav.onAbrir('arena'); // the party waits in town meanwhile; the map task sends it back to hunt
+    const h = await waitFor(() => firstProps('onEscolherTime'), 3000); if (!h) { later('the window did not open'); await closeModals(); return; }
+    const team = arenaTeam();
+    if (String(p.timeDaArena || []) !== String(team)) {
+      h.onEscolherTime(team); mem.arenaTeam = String(team); saveMem(); await sleep(400);
+      const v = arenaView(); if (v && v.save) { click(v.save); await sleep(1500); } // the saved copy is what others fight against
+    }
+    const loaded = () => { const v = arenaView(); return v && v.used !== null && (v.used >= v.max || (v.foes.length && v.foes.some((f) => f.btn && !f.btn.disabled))) ? v : null; };
+    let v = await waitFor(loaded, 20000);
+    if (!v) { const n = (arenaView() || {}).note; later(n ? `no fights (${n})` : 'no opponents shown (it needs a signed-in game account)', 6); await closeModals(); return; }
+    let won = 0, lost = 0, stuck = false; const z0 = p.zeny;
+    while (v && v.used < v.max && won + lost < 5) {
+      for (let i = 0; i < 4 && !v.foes.some((f) => f.bot) && v.redraw; i++) { if (!click(v.redraw)) break; await sleep(2000); v = (await waitFor(loaded, 10000)) || v; }
+      const foe = v.foes.filter((f) => f.btn && !f.btn.disabled).sort((a, b) => b.bot - a.bot || a.points - b.points)[0]; if (!foe) break;
+      const used = v.used, c0 = bagCount('mvp_coin');
+      click(foe.btn);
+      v = await waitFor(() => { const q = loaded(); return q && q.used > used ? q : null; }, 90000);
+      if (!v) { stuck = true; break; }
+      if (bagCount('mvp_coin') > c0) won++; else lost++;
+      await sleep(1000);
+    }
+    const n = (arenaView() || {}).note;
+    if (won + lost) log(`arena: ${won} won, ${lost} lost: +${won} MVP coin${won === 1 ? '' : 's'}, +${fmtN(Math.max(0, party().zeny - z0))} z`);
+    if (v && v.used >= v.max) { mem.arenaDone = arenaDay(); saveMem(); } else later(stuck ? `a fight did not finish${n ? ` (${n})` : ''}` : 'fights are left over');
+    await closeModals();
+  }
+
   // ---- Treasure Maps (decoded) ----
   // Champions drop them (10%, 50 at most). A run: 120-150 monsters, then a boss, then a chest: a jewel (2-4k
   // zeny), 3-8 armor fragments, maybe a recipe book or another map. Zeny is about the same as hunting, exp a
@@ -2552,6 +2610,7 @@
       doing = 'Codex'; if (F.codex) await taskCodex();
       doing = 'materials'; if (F.materials) await taskMaterials();
       doing = 'bosses'; if (F.bosses) await taskBosses();
+      doing = 'Arena'; if (F.arena) await taskArena();
       doing = 'treasure maps'; if (F.treasure) await taskTreasure();
       if (inBossRoom() || mem.bossFight) { status = 'boss fight: everything else waits'; return; } // the map task would walk right out again
       doing = 'cards'; if (F.cards) await taskCards();
@@ -2778,6 +2837,7 @@
     if (F.bosses && bossRooms) { const x = bossPlan(); if (x.collect.length || x.fight) out.push({ eta: nextRun('bosses'), text: x.collect.length ? `Collect ${x.collect.length} beaten boss${x.collect.length > 1 ? 'es' : ''}` : `Fight ${esc(bossRooms[x.fight.id].name)}` }); }
     if (F.forge && forgeOpen() && roomsLive) { const x = forgeStep(forgePlan()); if (x) out.push({ eta: nextRun('forge'), text: `Forge: ${esc(forgeText(x))}` }); }
     if (F.enchant && data()) { const x = enchPlan(), y = x.next || x.wait; if (y) out.push({ eta: x.next ? nextRun('enchant') : null, text: `${esc(y.m.name)}: ${esc(enchText(y))}${x.next ? '' : ' (waiting for zeny)'}` }); }
+    if (F.arena && arenaReady()) out.push({ eta: 0, text: 'Arena: the 5 daily fights' });
     if (F.refine) { const x = nextRefine(); if (x) out.push({ eta: nextRun('refine'), text: `Refine ${esc(x.m.name)}'s ${esc(x.name)} to +${x.l + 1} for ${fmtN(x.z)} z` }); }
     if (F.sell) out.push({ eta: nextRun('sell'), text: 'Sell', routine: true });
     if (F.quests) out.push({ eta: nextRun('questWindow'), text: 'Quests', routine: true });
@@ -2848,6 +2908,7 @@
     materials: 'Turn on "sell materials on drop" and sell the pile in the bag; open Codex tiers, quests and refining keep what they need, locked items are never sold',
     bosses: 'Fight each boss once when it is safe (under 8 min, no hit above 12% of the tank\'s HP), then collect the loot of beaten bosses every time they are off cooldown',
     enchant: 'Put costumes on Wizards and enchant them for shorter casts (+19% kills measured); MVP coins go there first',
+    arena: 'Play the 5 daily Arena fights, bots first (1 MVP coin and 20k zeny per win). It is a weekly ranking against other players',
     cards: 'Socket cards that help the wearer into current gear, paste one of each other card in the album, recycle spares for 10-30k zeny each',
     treasure: 'Run Treasure Maps (about 5 min each) when the Forge needs armor fragments, a daily asks for one, or 45 of the 50 slots are full; maps with two chests first',
     forge: 'Craft missing set pieces and gear Codex sets, fuse spare pieces into better weapons, reroll weapon affixes until they carry 14%+ attack, convert fragments, and choose per rarity whether drops are sold, dismantled or kept for fusion',
@@ -3168,7 +3229,7 @@
   }
   if (window.NVA && window.NVA.stop) window.NVA.stop(); // re-injection replaces the old instance
   window.NVA = {
-    state: S, phase, decideRoom, objectives, trackerLines, forecast, mapContext, talentPlan, mercWants, cash, refinePlan, bossPlan, setBossRooms: (x) => { bossRooms = x; }, partyDps, treasurePlan, bestiaryDue, bestiaryPick, modeHabit, modeScores, modeLine, dailyPick, cardPlan, enchPlan, enchText, cardValue, forgePlan, forgeStep, forgeText, gearCodex, codexPicks, potionWant, spWant, modeTarget, modeRec, trackMode, mapValue, estimate, materialKeep, data, partyWants, planSlots, skillsDiff, wantedRotation, planBuild, codex: () => codexSnap, lastRun, config: cfg, memory: mem, log: logLines, tick, propsWith, version: VERSION,
+    state: S, phase, decideRoom, objectives, trackerLines, forecast, mapContext, talentPlan, mercWants, cash, refinePlan, bossPlan, setBossRooms: (x) => { bossRooms = x; }, partyDps, treasurePlan, bestiaryDue, bestiaryPick, modeHabit, modeScores, modeLine, dailyPick, cardPlan, enchPlan, enchText, arenaTeam, arenaReady, cardValue, forgePlan, forgeStep, forgeText, gearCodex, codexPicks, potionWant, spWant, modeTarget, modeRec, trackMode, mapValue, estimate, materialKeep, data, partyWants, planSlots, skillsDiff, wantedRotation, planBuild, codex: () => codexSnap, lastRun, config: cfg, memory: mem, log: logLines, tick, propsWith, version: VERSION,
     stop() { timers.forEach(clearInterval); const el = document.getElementById('nva-panel'); if (el) el.remove(); },
   };
   boot();

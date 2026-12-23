@@ -30,7 +30,7 @@ The complete list, checked against the game's code, is in MECHANICS.md. After a 
 | [ ] | MVP rooms, boxes | the MVP request opens at Lv 50 and only counts mini-boss kills made after "talk" (the quest task clicks it). The boss planner already handles MVP rooms with the same safety rules. Unknown: whether collected mini-bosses count for the request. v1.13.0 opens boxes in the bag |
 | [~] | Dailies, weeklies, presence, season pass | v1.9.1: map follows open dailies (kill in map / race / element, collect); v1.10.3: fastest map; v1.10.4: the Codex leaves the items a daily is collecting. Weekly "12 dailies" pays 2.98M z + 8 gift boxes, so finish 3 a day. A swap costs 500 z x highest level: never clicked (its button looks like a claim button!). Attendance pays itself; season pass claimed since v1.10.1. All 3 dailies of the first day done live |
 | [ ] | Tower, relics | from Lv 70 |
-| [ ] | Arena | from Lv 60: 5 fights a day, 1 MVP coin and 20k z per win; ranked against other players, so ask the player first |
+| [~] | Arena | v1.18.0, asked for by the player: 5 fights a day, 1 MVP coin and 20k z per win. Game's simulator, Lv 66: every team of three beat bots 10 of 10; Crusader + Wizard + Knight or Hunter also won 4 of 4 against player teams. Redraws for bots up to 4 times. Opening it sends the party to town for the few minutes it takes. Tested on a mock window, not live yet |
 | [-] | Homunculus | Alchemists only, none in the plan |
 | [x] | Offline map, hunt route | offline hunting uses the last map hunted, which the script picks; best left unset. The route only rotates maps on a timer: not needed |
 | [-] | Chat, donations, account, party slots over 100k | the player's call |

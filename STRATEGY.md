@@ -184,6 +184,12 @@ What the script does: Wizards get the custom build "NVA Wizard" (stats of `wizar
 * Coins: raise a weak enchant (12), a back costume per Wizard (12), the other enchants (12), and only then the weapon affix (6).
 * Costumes and enchants you chose yourself are never replaced. The switch is "enchant" in Settings.
 
+## Arena (script v1.18.0)
+
+* From Lv 60: 5 fights a day, 1 MVP coin and 20k zeny per win, a weekly ranking against other players. It needs a signed-in game account.
+* The script fields Crusader + Wizard + Knight (or Hunter), redraws until a bot shows up, and otherwise takes the opponent with the fewest points. A team you picked yourself stays.
+* The party waits in town during the fights. The switch is "arena" in Settings.
+
 ## Mercenary healer (decoded)
 
 * Available once you have 2+ characters. Hire 1, 3 or 8 hours, up to 24 h banked. Time only runs while hunting (online and offline).
