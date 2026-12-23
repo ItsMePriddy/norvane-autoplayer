@@ -38,4 +38,7 @@ Room gate is boss level - 3 <= top level, so Lady Tanee (Lv 80, atk 4794, MATK 2
 raised to 77 on the copy the fight was not won in 7 min: 10 deaths and two full wipes (2 x 200k zeny).
 ## Open questions
 * One fight per boss (Maya, Orc Lord three times); a second Orc Lord fight had 3 deaths instead of 1, so deaths vary.
-* Not yet seen on L1. Boss skills are not modelled.
+* Boss skills are not modelled.
+## L1 (live party, top Lv 68)
+* Hellion Revenant 145 s, Chimera 56 s, Maya 72 s: all won, 0 deaths, lowest member 23% HP. Party goes back to its map
+  by itself. A harder boss was not fought live yet.
