@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.16.0
+// @version      1.16.1
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.16.0';
+  const VERSION = '1.16.1';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -540,6 +540,47 @@
     const want = skillSig(customSkills(w.custom)), have = ownBuilds(m).find((b) => b.id === w.id);
     return !!have && skillSig(have.skills || []) !== want && (mem.customSaved || {})[m.id] !== want;
   }
+  // The Stats window (it holds the build panel) for the selected character.
+  async function openBuildPanel() {
+    // "stats" lives inside the "character" drawer at the top of the screen: open the drawer first.
+    if (!visible($('[data-guia=botao-status]'))) { const d = $('[data-guia=personagem]'); click(d && (d.querySelector('button') || d)); await waitFor(() => visible($('[data-guia=botao-status]')), 1200); }
+    const st = $('[data-guia=botao-status]');
+    click(st && (st.tagName === 'BUTTON' ? st : st.querySelector('button') || st));
+    await waitFor(() => firstProps('onSelectBuild'), 1500);
+    return firstProps('onSelectBuild');
+  }
+  // "How X will grow": opens after a class change or rebirth, has no close button and blocks every other task.
+  // A choice made here is free and keeps the free swap. It also takes a custom build, once that is saved.
+  const buildPopup = () => firstProps('onEscolher', (pp) => pp.builds && pp.character && pp.job);
+  async function taskBuildPopup() {
+    const pop = buildPopup(); if (!pop || userBusy()) return;
+    const m = party().members.find((x) => x.id === pop.character.id); if (!m) return;
+    const all = pop.builds, fits = (id) => !!all[id] && all[id].jobId === m.jobId && (!all[id].soRenascido || m.renascido);
+    const w = planBuild(m, planFor(m)); let pick = null, name = '';
+    if (w && w.custom) {
+      const prev = party().activeId, base = all[w.preset];
+      // Saving without switching is free; it acts on the selected character.
+      if (base && await selectMember(m.id) && await openBuildPanel()) {
+        const g = firstProps('onGuardarPropria');
+        if (g && g.onGuardarPropria(w.slot, { name: w.custom.name, alvos: structuredClone(base.alvos), skills: customSkills(w.custom) }, false)) { pick = w.id; name = w.custom.name; }
+      }
+      if (prev && prev !== m.id) await selectMember(prev);
+    } else if (w && isCustom(w.id)) pick = w.id; // the player's own build goes on
+    if (!pick && w && fits(w.preset)) pick = w.preset;
+    if (!pick && m.jobId === 'novice' && fits('novice_inicio')) pick = 'novice_inicio';
+    if (!pick) {
+      // Outside the plan: the player's choice. Nobody there for a minute: keep the build the game gave.
+      if (Date.now() - lastUserInput < 60000) return;
+      pick = m.buildId || (Object.values(all).find((b) => fits(b.id)) || {}).id;
+      if (!pick) return;
+    }
+    (buildPopup() || pop).onEscolher(pick, true);
+    mem.buildTried[m.id + ':' + key(m)] = pick; saveMem();
+    await sleep(300);
+    log(`build: ${m.name} (${m.jobId}) chose ${name || pick} in the class change window (free)`);
+    await closeModals();
+  }
+
   // 3. Builds: a character with no build picked gets the plan's build (points then spend themselves).
   async function taskBuilds() {
     const p = party();
@@ -561,15 +602,11 @@
         if (cost === 0 || party().zeny - cost >= cfg.zenyReserve) { want = target; align = true; }
       } else if (stale) want = target;
       if (!want || anyModalOpen() || userBusy()) continue;
+      if (Date.now() - (mem.promotedAt[m.id] || 0) < 20000) continue; // the class change window is about to offer it for free
       mem.buildTried[m.id + ':' + key(m)] = want; saveMem();
       const prevActive = p.activeId;
       await selectMember(m.id);
-      // "stats" lives inside the "character" drawer at the top of the screen: open the drawer first.
-      if (!visible($('[data-guia=botao-status]'))) { const d = $('[data-guia=personagem]'); click(d && (d.querySelector('button') || d)); await waitFor(() => visible($('[data-guia=botao-status]')), 1200); }
-      const st = $('[data-guia=botao-status]');
-      click(st && (st.tagName === 'BUTTON' ? st : st.querySelector('button') || st));
-      await waitFor(() => firstProps('onSelectBuild'), 1500);
-      const sb = firstProps('onSelectBuild');
+      const sb = await openBuildPanel();
       let ok = false;
       if (sb && w && w.custom && want === w.id) {
         const g = firstProps('onGuardarPropria'), base = (sb.builds || {})[w.preset], mine = ownBuilds(m).find((b) => b.id === w.id);
@@ -2383,6 +2420,7 @@
       }
       trackWipes(); trackPotions(); trackMode();
       doing = 'dialogs and pop-ups'; if (F.popups) await taskPopups();
+      doing = 'class change build'; if (F.builds) await taskBuildPopup();
       doing = 'quests'; if (F.quests) await taskQuests();
       doing = 'job changes'; if (F.jobs) await taskJobs();
       doing = 'builds'; if (F.builds) await taskBuilds();

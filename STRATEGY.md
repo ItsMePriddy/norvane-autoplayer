@@ -160,6 +160,7 @@ The game has two custom build slots per character: stats and skills in order, fo
 * Saving our active build again with the **same stats** is free (new skill order, unspent points only). Changed stats are a full build swap.
 * A full swap costs **Lv x 3,000 zeny** (Lv x 1,500 for stats, the same for skills; a reset gift pays one half). Free up to Lv 20 and once after. Notes before v1.16.0 said Lv x 1,500: wrong.
 * A custom build stays on through a class change; rebirth clears it.
+* The "How X will grow" window after a class change is free and keeps the free swap. It has no close button. The script answers it (v1.16.1): it saves "NVA Wizard" first, then picks it there; other plan characters get the plan's preset. Outside the plan the choice is yours; after a minute without input the script keeps the build the game gave.
 * It loses what the game ties to a preset's id: the full-support behaviour (`acolyte_suporte`, `priest_b`) and the weapon type "equip best" picks (sword classes). A copy of a preset otherwise plays the same.
 
 Skill orders run through the engine (game 1.0.15, plan party, Spread):
