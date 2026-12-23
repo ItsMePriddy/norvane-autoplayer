@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.19.0
+// @version      1.20.0
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.19.0';
+  const VERSION = '1.20.0';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -2633,7 +2633,10 @@
       mem.mapTry[visit.id] = { t: now, n: tries(visit.id) + 1 }; saveMem();
       return measuring(visit.id, 0);
     }
-    if (!best) return { room: top.id, why: '' }; // the hunting mode windows will measure it
+    if (!best) { // nothing fresh: the best older figure, else the guess; the hunting mode windows will measure it
+      const old = all.filter((x) => x.m).sort((a, b) => b.m.exp - a.m.exp)[0];
+      return old ? { room: old.id, why: `exp: ${mapText(old)} before the setup changed` } : { room: top.id, why: '' };
+    }
     // Stay unless another map is ahead by more than the windows can tell apart, the walk included.
     const at = got.includes(here) ? here : null;
     const pick = !at ? best : got.find((x) => x !== at && x.m.exp * (1 - MAP_MOVE) - at.m.exp > MODE_NOISE * Math.sqrt(1 / at.m.n + 1 / x.m.n) * best.m.exp) || at;
