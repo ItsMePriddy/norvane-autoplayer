@@ -343,7 +343,11 @@
   };
   const lineOf = (m) => LINE_OF[m.jobId] || 'novice';
   // A narrow window hides the number: use the last one seen, never 0 (0 sent a Lv 42 party to a Lv 15 map).
-  const powerSeen = () => { const el = $('.jg-poder'); const n = el ? parseInt(el.textContent.replace(/\D/g, ''), 10) : NaN; return Number.isFinite(n) ? n : null; };
+  // The map list has it too: each card's tooltip says "Recommended power 480. Your party's: 512. ..."
+  const powerSeen = () => {
+    const el = $('.jg-poder'), card = el ? null : $('.room-poder');
+    const n = parseInt(el ? el.textContent.replace(/\D/g, '') : card ? ((card.title || '').match(/\d+/g) || [])[1] : '', 10); return Number.isFinite(n) ? n : null;
+  };
   const partyPower = () => { const n = powerSeen(); if (n !== null) { if (n !== mem.power) { mem.power = n; saveMem(); } return n; } return mem.power || 0; };
   let roomsLive = null; // harvested from the Hunt window
   function roomTable() {
@@ -2484,7 +2488,7 @@
     const ch = $('[data-guia=trocar]'), cb = ch && (ch.matches('button') ? ch : $('button', ch));
     if (visible(cb)) {
       click(cb); const l = await waitFor(() => firstProps('onSelect', (p) => p.rooms), 2000);
-      if (l) { roomsLive = l.rooms; return l; }
+      if (l) { roomsLive = l.rooms; partyPower(); return l; }
       await closeModals();
     }
     // Town window: "Hunt" tab then the "Hunt"/"Caçada" entry of its menu opens the map list.
@@ -2504,7 +2508,7 @@
     if (cur !== lastRoom) { if (lastRoom !== null) roomSince = Date.now(); lastRoom = cur; }
     if (st.progress.torre || ph === 'boss' ) { status = 'tower / boss fight: map choice paused'; return; } // never interrupt tower/boss runs
     if (userBusy() || anyModalOpen() || inBossRoom()) return;
-    if (!roomsLive && due('harvestRooms', 30000)) { if (await openMapList()) await closeModals(); }
+    if (roomsLive ? powerSeen() === null && due('powerLook', 1800000) : due('harvestRooms', 30000)) { if (await openMapList()) await closeModals(); }
     noteSetPieces(); noteRoomRate();
     const d = decideRoom();
     lastDecision = Object.assign({ t: Date.now(), from: cur }, d);
