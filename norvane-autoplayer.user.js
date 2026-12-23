@@ -3449,7 +3449,7 @@
       const d = this.el; const { x, y } = cfg.ui;
       if (x == null || y == null) { d.style.left = ''; d.style.top = ''; d.style.right = '84px'; d.style.bottom = '8px'; return; }
       d.style.right = ''; d.style.bottom = '';
-      d.style.left = Math.max(0, Math.min(window.innerWidth - 120, x)) + 'px';
+      d.style.left = Math.max(0, Math.min(window.innerWidth - d.offsetWidth, x)) + 'px';
       d.style.top = Math.max(0, Math.min(window.innerHeight - 40, y)) + 'px';
     },
     mount() {
@@ -3467,6 +3467,7 @@
         <div class="n-bd"></div>`;
       document.body.appendChild(d);
       this.el = d; this.place();
+      window.addEventListener('resize', () => { if (this.el === d) this.place(); }); // a smaller window must not leave the panel outside
       d.addEventListener('change', (e) => {
         const t = e.target;
         if (t.dataset.f) cfg.features[t.dataset.f] = t.checked;
