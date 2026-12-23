@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.18.4
+// @version      1.18.5
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.18.4';
+  const VERSION = '1.18.5';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -239,7 +239,24 @@
   let doing = 'starting';         // what the current tick is working on
 
   // ------------------------------------------------------------ react io ---
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  // Browsers slow the timers of a hidden tab down to one a minute, and a task has dozens of short waits. Timers in a
+  // Worker keep their pace; the game runs its own clock the same way. Without Workers: normal timers.
+  const clock = (() => {
+    const plain = (r, ms) => { setTimeout(r, ms); };
+    try {
+      const url = URL.createObjectURL(new Blob(['onmessage = (e) => setTimeout(() => postMessage(e.data[0]), e.data[1])'], { type: 'text/javascript' }));
+      const w = new Worker(url), wait = new Map(); let n = 0, ok = true; URL.revokeObjectURL(url);
+      w.onmessage = (e) => { const r = wait.get(e.data); wait.delete(e.data); if (r) r(); };
+      w.onerror = () => { ok = false; const all = [...wait.values()]; wait.clear(); all.forEach((r) => r()); };
+      return (r, ms) => { if (!ok) { plain(r, ms); return; } wait.set(++n, r); w.postMessage([n, ms]); };
+    } catch (e) { return plain; }
+  })();
+  const sleep = (ms) => new Promise((r) => clock(r, ms));
+  function every(fn, ms) { // like setInterval, on the clock above; returns its off switch
+    let on = true;
+    (async () => { for (;;) { await sleep(ms); if (!on) return; try { fn(); } catch (e) { console.error(e); } } })();
+    return () => { on = false; };
+  }
   function fibers() {
     const root = document.getElementById('root');
     if (!root) return [];
@@ -326,7 +343,11 @@
   };
   const lineOf = (m) => LINE_OF[m.jobId] || 'novice';
   // A narrow window hides the number: use the last one seen, never 0 (0 sent a Lv 42 party to a Lv 15 map).
-  const powerSeen = () => { const el = $('.jg-poder'); const n = el ? parseInt(el.textContent.replace(/\D/g, ''), 10) : NaN; return Number.isFinite(n) ? n : null; };
+  // The map list has it too: each card's tooltip says "Recommended power 480. Your party's: 512. ..."
+  const powerSeen = () => {
+    const el = $('.jg-poder'), card = el ? null : $('.room-poder');
+    const n = parseInt(el ? el.textContent.replace(/\D/g, '') : card ? ((card.title || '').match(/\d+/g) || [])[1] : '', 10); return Number.isFinite(n) ? n : null;
+  };
   const partyPower = () => { const n = powerSeen(); if (n !== null) { if (n !== mem.power) { mem.power = n; saveMem(); } return n; } return mem.power || 0; };
   let roomsLive = null; // harvested from the Hunt window
   function roomTable() {
@@ -2578,7 +2599,7 @@
     const ch = $('[data-guia=trocar]'), cb = ch && (ch.matches('button') ? ch : $('button', ch));
     if (visible(cb)) {
       click(cb); const l = await waitFor(() => firstProps('onSelect', (p) => p.rooms), 2000);
-      if (l) { roomsLive = l.rooms; return l; }
+      if (l) { roomsLive = l.rooms; partyPower(); return l; }
       await closeModals();
     }
     // Town window: "Hunt" tab then the "Hunt"/"Caçada" entry of its menu opens the map list.
@@ -2598,7 +2619,7 @@
     if (cur !== lastRoom) { if (lastRoom !== null) roomSince = Date.now(); lastRoom = cur; }
     if (st.progress.torre || ph === 'boss' ) { status = 'tower / boss fight: map choice paused'; return; } // never interrupt tower/boss runs
     if (userBusy() || anyModalOpen() || inBossRoom()) return;
-    if (!roomsLive && due('harvestRooms', 30000)) { if (await openMapList()) await closeModals(); }
+    if (roomsLive ? powerSeen() === null && due('powerLook', 1800000) : due('harvestRooms', 30000)) { if (await openMapList()) await closeModals(); }
     noteSetPieces(); noteRoomRate();
     const d = decideRoom();
     lastDecision = Object.assign({ t: Date.now(), from: cur }, d);
@@ -2754,9 +2775,15 @@
     const p = party();
     if (!arenaReady() || anyModalOpen() || userBusy() || inBossRoom() || S().progress.torre || S().progress.mapaAntigo || p.filaDeChefes || mem.bossFight || !due('arena', 60000)) return;
     const later = (why, h = 1) => { mem.arenaNo = Date.now() + h * 3600e3; saveMem(); log(`arena: ${why}; next try in ${h} h`); };
-    const nav = firstProps('onAbrir', (q) => typeof q.onLojaMvp === 'function'); if (!nav) { later('its menu was not found'); return; }
-    nav.onAbrir('arena'); // the party waits in town meanwhile; the map task sends it back to hunt
-    const h = await waitFor(() => firstProps('onEscolherTime'), 3000); if (!h) { later('the window did not open'); await closeModals(); return; }
+    const nav = firstProps('onAbrir', (q) => typeof q.onLojaMvp === 'function'), from = S().progress.roomId;
+    const home = async () => { await closeModals(); if (!cfg.features.map && phase() === 'town') await goToRoom(from); }; // the map task does this when it is on
+    if (nav) nav.onAbrir('arena'); // the party waits in town meanwhile
+    else { // narrow window: the Arena is a tab in town
+      const tab = () => $$('button.cidade-aba').find((q) => visible(q) && /^arena$/i.test(q.textContent.trim()));
+      if (!tab()) click($('[data-guia=cidade]'));
+      if (!click(await waitFor(tab, 5000))) { later('its menu was not found'); await home(); return; }
+    }
+    const h = await waitFor(() => firstProps('onEscolherTime'), 3000); if (!h) { later('the window did not open'); await home(); return; }
     const team = arenaTeam();
     if (String(p.timeDaArena || []) !== String(team)) {
       h.onEscolherTime(team); mem.arenaTeam = String(team); saveMem(); await sleep(400);
@@ -2764,7 +2791,7 @@
     }
     const loaded = () => { const v = arenaView(); return v && v.used !== null && (v.used >= v.max || (v.foes.length && v.foes.some((f) => f.btn && !f.btn.disabled))) ? v : null; };
     let v = await waitFor(loaded, 20000);
-    if (!v) { const n = (arenaView() || {}).note; later(n ? `no fights (${n})` : 'no opponents shown (it needs a signed-in game account)', 6); await closeModals(); return; }
+    if (!v) { const n = (arenaView() || {}).note; later(n ? `no fights (${n})` : 'no opponents shown (it needs a signed-in game account)', 6); await home(); return; }
     let won = 0, lost = 0, stuck = false; const z0 = p.zeny;
     while (v && v.used < v.max && won + lost < 5) {
       for (let i = 0; i < 4 && !v.foes.some((f) => f.bot) && v.redraw; i++) { if (!click(v.redraw)) break; await sleep(2000); v = (await waitFor(loaded, 10000)) || v; }
@@ -2779,7 +2806,7 @@
     const n = (arenaView() || {}).note;
     if (won + lost) log(`arena: ${won} won, ${lost} lost: +${won} MVP coin${won === 1 ? '' : 's'}, +${fmtN(Math.max(0, party().zeny - z0))} z`);
     if (v && v.used >= v.max) { mem.arenaDone = arenaDay(); saveMem(); } else later(stuck ? `a fight did not finish${n ? ` (${n})` : ''}` : 'fights are left over');
-    await closeModals();
+    await home();
   }
 
   // ---- Treasure Maps (decoded) ----
@@ -3478,7 +3505,7 @@
     sample();
     ui.mount();
     log('ready. phase=' + phase());
-    timers.push(setInterval(tick, cfg.tickMs), setInterval(sample, 15000), setInterval(() => ui.render(), 2000));
+    timers.push(every(tick, cfg.tickMs), every(sample, 15000), every(() => { if (!document.hidden) ui.render(); }, 2000));
   }
   function forecast() {
     const R = rates();
@@ -3488,7 +3515,7 @@
   if (window.NVA && window.NVA.stop) window.NVA.stop(); // re-injection replaces the old instance
   window.NVA = {
     state: S, phase, decideRoom, objectives, trackerLines, forecast, mapContext, talentPlan, mercWants, cash, refinePlan, bossPlan, setBossRooms: (x) => { bossRooms = x; }, partyDps, treasurePlan, bestiaryDue, bestiaryPick, modeHabit, modeScores, modeLine, dailyPick, cardPlan, enchPlan, enchText, arenaTeam, arenaReady, cardValue, forgePlan, forgeStep, forgeText, gearCodex, codexPicks, potionWant, spWant, modeTarget, modeRec, trackMode, mapValue, estimate, materialKeep, data, partyWants, planSlots, skillsDiff, wantedRotation, planBuild, codex: () => codexSnap, lastRun, config: cfg, memory: mem, log: logLines, tick, propsWith, version: VERSION,
-    stop() { timers.forEach(clearInterval); const el = document.getElementById('nva-panel'); if (el) el.remove(); },
+    stop() { timers.forEach((off) => off()); const el = document.getElementById('nva-panel'); if (el) el.remove(); },
   };
   boot();
 })();

@@ -37,7 +37,9 @@ Goal: Lv 99, full gear, then rebirth, as fast as possible; then alts to fill the
 - [ ] Try other pullers than the plan's tank
 - [ ] Read mode and puller back after setting them
 - [-] Fixed map area: checked in the code, areas and their bonus are off on every normal map
-- [ ] Hidden tab: measure whether the browser slows the script's timers; if so, tick from a Web Worker like the game does
+- [x] Hidden tab: with page timers slowed to one a minute the script hung with a window open (L2). It now runs on a Worker clock like the game (v1.18.5)
+- [x] Narrow window: party power read from the map list (the map choice waited forever), Arena opened from town (v1.18.5, both seen on L1)
+- [ ] Narrow window: see the 5 Arena fights run on L1 (on 12-23 the window opened, but the day was already used up)
 - [ ] Panel: result, age, reason and next test per map and mode
 
 ## Phase 3: Tower and relics (before Lv 70)
