@@ -2529,13 +2529,14 @@
     }
     q.click(); return waitFor(() => firstProps('onCacar', (p) => p.mvpRooms && p.monstros), 1500);
   }
-  function bossSettled() { // the last fight ended: note a loss so it is not repeated at the same strength
+  async function bossSettled() { // the last fight ended: note a loss so it is not repeated at the same strength, go back to hunting
     const f = mem.bossFight; if (!f || inBossRoom() || party().filaDeChefes) return;
     if (Date.now() - f.t < 8000) return; // still travelling there
     delete mem.bossFight; const won = (party().vitoriasNosChefes || {})[f.id] !== undefined; const name = (bossRooms && bossRooms[f.id] || {}).name || f.id;
     if (won) { if (mem.bossLost) delete mem.bossLost[f.id]; log(`boss: beat ${name} in ${Math.round((Date.now() - f.t) / 1000)} s. From now on its loot is collected without a fight`); }
     else { const top = Math.max(...party().members.map((m) => m.level)); (mem.bossLost = mem.bossLost || {})[f.id] = { power: partyPower(), top }; log(`boss: lost to ${name}; next try at ${partyPower() ? Math.ceil(partyPower() * 1.12) + ' power or ' : ''}top level ${top + 3}`); }
     saveMem();
+    if (f.from && phase() === 'town' && !cfg.features.map && !(await goToRoom(f.from))) log('boss: could not go back to the hunting map'); // the map task does this when it is on
   }
   // The game itself gives up only when a fight would take over an hour. After 10 min (the longest win measured took
   // under 5) the script stops its own fight and goes back to hunting; bossSettled then notes it as lost.
@@ -2553,7 +2554,7 @@
     if ((party().velocidadeDaLuta || 1) === 3) { mem.speedSet = 1; saveMem(); log('boss: fights now run at 3x speed'); }
   }
   async function taskBosses() {
-    bossSettled();
+    await bossSettled();
     const p = party();
     if (anyModalOpen() || userBusy() || phase() !== 'playing' || inBossRoom() || S().progress.torre || !(p.abertos || []).includes('miniboss')) return;
     if (p.filaDeChefes && mem.bossFight && !p.filaDeChefes.coleta && Date.now() - mem.bossFight.t > 15000 && due('bossStop', 20000)) {
