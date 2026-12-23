@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.25.2
+// @version      1.25.3
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.25.2';
+  const VERSION = '1.25.3';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -2977,6 +2977,7 @@
       if (it && it.armorDef) def += (it.armorDef * (DEF_RARITY[e.rarity] || 1) + (e.refineLevel || 0)) * (1 + (e.affixes || []).reduce((a, x) => a + (x.kind === 'armor_def_percent' ? x.value : 0), 0) / 100);
     }
     const soft = Math.floor(((m.level || 1) + ((m.allocatedStatPoints || {}).vit || 0)) / 2);
+    if (b.pierce) return Math.max(1, b.atk, b.matk || 0); // Critical Slash and the like ignore DEF: nearly every Lv 99 MVP has one
     return Math.max(1, Math.floor(b.atk * (4000 + def) / (4000 + def * 10)) - soft, b.matk || 0);
   }
   function bossPlan() {
@@ -3035,9 +3036,12 @@
   }
   // The game itself gives up only when a fight would take over an hour. After 10 min (the longest win measured took
   // under 5) the script stops its own fight and goes back to hunting; bossSettled then notes it as lost.
+  // Warp Portal stands the whole party up once after a full wipe, at 10-40% HP, with the wipe already paid (500 zeny per
+  // level). The second wipe costs the same again (seen live), so unless the boss is nearly down the party leaves.
   async function bossTooLong() {
-    const f = mem.bossFight; if (!f || !f.from || Date.now() - f.t < 600000 || userBusy() || S().progress.mapaAntigo || S().progress.torre || S().progress.roomId !== f.id || !due('bossLeave', 30000)) return;
-    log('boss: over 10 min without a win, back to hunting');
+    const g = S().progress, boss = (g.activeMonsters || []).find((q) => q.isBoss), wiped = !!g.warpPortalUsado && !!boss && !(boss.currentHp <= 0.25 * g.hpCheioDoChefe);
+    const f = mem.bossFight; if (!f || !f.from || (Date.now() - f.t < 600000 && !wiped) || userBusy() || g.mapaAntigo || g.torre || g.roomId !== f.id || !due('bossLeave', wiped ? 3000 : 30000)) return;
+    log(wiped ? 'boss: full wipe, leaving before a second one' : 'boss: over 10 min without a win, back to hunting');
     if (party().filaDeChefes) { const q = await openBossQueue(); if (q) { q.onParar(); await sleep(300); } await closeModals(); }
     if (!(await goToRoom(f.from))) log('boss: could not leave the room, trying again');
   }
@@ -3066,7 +3070,7 @@
     const h = await openBossQueue();
     if (!h) { if (due('bossNoWindow', 600000)) log('boss: the queue window did not open'); await closeModals(); return; }
     bossRooms = {};
-    for (const [id, q] of Object.entries(h.mvpRooms)) { const m = h.monstros[q.mvpMonsterId]; if (m && !q.soDaTorre) bossRooms[id] = { mid: q.mvpMonsterId, name: m.name || id, level: m.level || 1, hp: m.hp, atk: m.atk, matk: m.matk, mvp: !!m.isMvp }; }
+    for (const [id, q] of Object.entries(h.mvpRooms)) { const m = h.monstros[q.mvpMonsterId]; if (m && !q.soDaTorre) bossRooms[id] = { mid: q.mvpMonsterId, name: m.name || id, level: m.level || 1, hp: m.hp, atk: m.atk, matk: m.matk, mvp: !!m.isMvp, pierce: (m.skills || []).some((k) => k.ignoraDefesa && !k.magica && k.tipo === 'golpe') }; }
     const b = bossPlan();
     if (b.collect.length) { b.collect.splice(5); /* the queue holds 5 */ h.onCacar(b.collect, false); log(`boss: collecting ${b.collect.map((id) => bossRooms[id].name).join(', ')} while hunting`); }
     else if (b.fight && (b.fight.trial || !busy()) && cfg.features.skills && fieldMembers().some(bossProfileDiff) && due('bossProf', 600000)) { await bossProfiles(fieldMembers()); delete lastRun.bosses; return; } // then the fight

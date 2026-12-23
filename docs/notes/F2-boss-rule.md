@@ -42,3 +42,7 @@ raised to 77 on the copy the fight was not won in 7 min: 10 deaths and two full 
 ## L1 (live party, top Lv 68)
 * Hellion Revenant 145 s, Chimera 56 s, Maya 72 s: all won, 0 deaths, lowest member 23% HP. Party goes back to its map
   by itself. A harder boss was not fought live yet.
+## v1.25.3 (L1, 12-23)
+* Doppelganger, read as safe, was lost in 40 s and took 422k zeny (all of it): two full wipes at about 244k. Warp Portal stands the party up once after a wipe (10-40% HP, fee already paid). The script now leaves after the first one unless the boss is at 25% HP or less.
+* Critical Slash and Piercing Attack skip armour and VIT in the damage formula (`ignoraDefesa`); `bossHit` reads them at full ATK. Doppelganger goes from under 8% to 12%: a harder one, one try, only with 1.2M zeny. Nearly every Lv 99 MVP has the skill.
+* Same day: Garden Watcher, Arc Angeling, Maya Purple, Moonlight Flower, Golden Thief Bug won in 40-57 s.
