@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.23.0
+// @version      1.23.1
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.23.0';
+  const VERSION = '1.23.1';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -3047,6 +3047,12 @@
     const bar = $$('.arena-bloco-titulo', box), note = $('.album-aviso', box);
     return { used: last ? +last[1] : null, max: last ? +last[2] : 5, foes, save: bar[0] && $('button', bar[0]), redraw: bar[1] && $('button', bar[1]), note: note && note.style.visibility !== 'hidden' ? note.textContent.trim() : '' };
   }
+  // Narrow window: go to town and press one of its tabs. Seen live: one press of "Leave" can be ignored.
+  async function townTab(re) {
+    const tab = () => $$('button.cidade-aba').find((q) => visible(q) && re.test(q.textContent.trim()));
+    for (let i = 0; i < 3 && !tab(); i++) { click($('[data-guia=cidade]')); await waitFor(tab, 2500); }
+    return click(tab());
+  }
   async function taskArena() {
     const p = party();
     if (!arenaReady() || anyModalOpen() || userBusy() || inBossRoom() || S().progress.torre || S().progress.mapaAntigo || p.filaDeChefes || mem.bossFight || !due('arena', 60000)) return;
@@ -3055,9 +3061,7 @@
     const home = async () => { await closeModals(); if (!cfg.features.map && phase() === 'town') await goToRoom(from); }; // the map task does this when it is on
     if (nav) nav.onAbrir('arena'); // the party waits in town meanwhile
     else { // narrow window: the Arena is a tab in town
-      const tab = () => $$('button.cidade-aba').find((q) => visible(q) && /^arena$/i.test(q.textContent.trim()));
-      if (!tab()) click($('[data-guia=cidade]'));
-      if (!click(await waitFor(tab, 5000))) { later('its menu was not found'); await home(); return; }
+      if (!(await townTab(/^arena$/i))) { later('its menu was not found'); await home(); return; }
     }
     const h = await waitFor(() => firstProps('onEscolherTime'), 3000); if (!h) { later('the window did not open'); await home(); return; }
     const team = arenaTeam();
@@ -3189,9 +3193,7 @@
     const nav = firstProps('onAbrir', (q) => typeof q.onLojaMvp === 'function');
     if (nav) nav.onAbrir('torre');
     else { // narrow window: a tab in town
-      const tab = () => $$('button.cidade-aba').find((q) => visible(q) && /^(tower|torre)$/i.test(q.textContent.trim()));
-      if (!tab()) click($('[data-guia=cidade]'));
-      if (!click(await waitFor(tab, 5000))) return null;
+      if (!(await townTab(/^(tower|torre)$/i))) return null;
     }
     return waitFor(h, 3000);
   }
@@ -3205,8 +3207,8 @@
     }
     const plan = towerPlan(); if (!plan.mode || (mem.towerNo || 0) > Date.now() || !due('tower', 60000)) return;
     const from = S().progress.roomId;
-    const later = async (why) => { mem.towerNo = Date.now() + 3600e3; saveMem(); log(`tower: ${why}; next try in 1 h`); await closeModals(); if (!cfg.features.map && phase() === 'town') await goToRoom(from); };
-    let h = await openTower(); if (!h) return later('its window did not open');
+    const later = async (why, min = 60) => { mem.towerNo = Date.now() + min * 60000; saveMem(); log(`tower: ${why}; next try in ${min} min`); await closeModals(); if (!cfg.features.map && phase() === 'town') await goToRoom(from); };
+    let h = await openTower(); if (!h) return later('its window did not open', 10);
     for (let i = 0; i < 3 && plan.mode === 'subir' && bagCount('leaf_of_yggdrasil') < 3 && bagCount('moeda_da_torre') >= 3 && h.onComprarFolha; i++) { h.onComprarFolha(); await sleep(250); h = (await openTower()) || h; }
     const before = towerCharges(), run = { t: Date.now(), mode: plan.mode, ids: plan.ids, rec: (party().torre || {}).recorde || 0, coins: bagCount('moeda_da_torre') };
     mem.tower = Object.assign(mem.tower || {}, { run }, plan.mode === 'subir' ? { sig: plan.sig } : {}); saveMem();
