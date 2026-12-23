@@ -502,7 +502,14 @@
     // The window remembers its tab, and the paid "swap" of a daily is a .missao-botao too: only primary buttons claim.
     const tab = async (re) => { const bd = $$('.modal-backdrop').pop(), t = bd && $$('button', bd).find((b) => re.test(b.textContent.trim())); if (t && !/\bativo\b/.test(t.className)) { click(t); await sleep(300); } return !!t; };
     const claim = async () => { for (const b of $$('.primary-button.missao-botao, .passe-tudo')) if (visible(b) && !b.disabled) { click(b); n++; await sleep(200); } };
-    if (await tab(/^(dailies|di[áa]rias)/i)) await claim();
+    if (await tab(/^(dailies|di[áa]rias)/i)) {
+      if (!questHold()) await claim(); else if (due('questHold', 3600000)) log(`quests: dailies wait, pay is x${party().diarias.escala} with a weak member in the field (x${mem.questScale} without)`);
+      const w = dailySwap(), h = w && firstProps('onTrocar', (p) => typeof p.onIrPara === 'function' && p.party);
+      if (h) {
+        const z0 = party().zeny; h.onTrocar(w.o.id); await sleep(300);
+        if (party().zeny < z0) { spent += z0 - party().zeny; log(`quests: swapped a daily no map can finish in 3 h (${fmtN(z0 - party().zeny)} z against ${fmtN(w.pay)} z pay)`); }
+      }
+    }
     if (await tab(/^(pass|passe)\b/i)) await claim();
     // Attendance: today's cell is a button only until it is claimed, so once a day; it costs nothing.
     if (await tab(/^(attendance|presen[çc]a)/i) && click($('button.presenca-casa.hoje'))) { await sleep(300); if (!$('button.presenca-casa.hoje')) log('quests: attendance claimed'); }
@@ -1513,19 +1520,36 @@
   const CARD_X3 = new Set('drops fabre lunatic mummy poring savage thief_bug_male worm_tail pupa eggring leaf_lunatic desert_wolf_babe roda_frog thief_bug condor spore dancing_dragon solider vocal mastering eclipse vagabond_wolf rideword chonchon'.split(' ').map((x) => x + '_card'));
   const CARD_STATS = { guardian: { str: 1.5, vit: 1.5, agi: 0.5 }, ranger: { dex: 1.5, agi: 1 }, arcane: { int: 1.5, dex: 1 }, devout: { int: 1.5, vit: 1 }, merchant: { str: 1.5, dex: 1, agi: 1 }, shade: { str: 1, agi: 1.5 } };
   // Effects the item table does not list (they sit in the game code): [who, worth].
-  const CARD_EXTRA = { doppelganger_card: ['hit', 15], shecil_card: ['hit', 8], cruiser_card: ['hit', 4], rotar_zairo_card: ['hit', 4], dragon_tail_card: ['ranger', 15], harpy_card: ['arcane', 3], blood_butterfly_card: ['arcane', 12], phen_card: ['arcane', 4], elder_card: ['hit', 5], drake_card: ['hit', 10], thanatos_card: ['hit', 25], baphomet_card: ['hit', 25], white_lady_card: ['devout', 12], horn_card: ['tank', 5], giant_octopus_card: ['tank', 12], hunter_fly_card: ['hit', 3], skeleton_card: ['hit', 2], farmiliar_card: ['hit', 1], requiem_card: ['hit', 3], osiris_card: ['tank', 20] };
+  const CARD_EXTRA = { doppelganger_card: ['hit', 15], shecil_card: ['hit', 8], cruiser_card: ['hit', 4], rotar_zairo_card: ['hit', 4], dragon_tail_card: ['ranger', 15], harpy_card: ['arcane', 3], blood_butterfly_card: ['arcane', 12], phen_card: ['arcane', 4], drake_card: ['hit', 10], thanatos_card: ['hit', 25], baphomet_card: ['hit', 25], white_lady_card: ['devout', 12], horn_card: ['tank', 5], giant_octopus_card: ['tank', 12], hunter_fly_card: ['hit', 3], skeleton_card: ['hit', 2], farmiliar_card: ['hit', 1], requiem_card: ['hit', 3], osiris_card: ['tank', 20] };
   const CARD_MIN = 3, CARD_KEEP = 6; // worth a socket; worth keeping in the bag for a later socket
-  function raceShare(race) { // share of the current map's monsters, with a little weight for maps to come
-    const r = roomsLive && roomsLive[S().progress.roomId], ms = ((r && r.mobIds) || []).map((x) => data().monsters[x]).filter(Boolean);
-    return (ms.length ? 0.7 * ms.filter((x) => x.race === race).length / ms.length : 0) + 0.04;
+  // Also from the game code: damage vs element and vs mini-boss/MVP, shorter skill recharge, exp and loot vs race.
+  const CARD_HUNT = { boitata_card: { el: { Wind: 40, Earth: 40 } }, ktullanux_card: { el: { Fire: 50 } }, mandragora_card: { el: { Wind: 20 } }, santa_poring_card: { el: { Dark: 20 } }, elder_card: { boss: 20 }, mistress_card: { recharge: 15 }, cookie_xmas_card: { exp: { Angel: 10 } }, anopheles_card: { drop: { Insect: 5 } }, gargoyle_card: { drop: { Insect: 10 } }, wraith_card: { drop: { Undead: 10 } } };
+  // Share of the monsters the party hunts with this race or element: the current map counts most, then the maps
+  // measured this day. A little weight is left for maps to come.
+  function huntShare(key, val) {
+    const D = data(), here = S().progress.roomId, now = Date.now(), weight = {}; let all = 0, hit = 0;
+    for (const [id, r] of Object.entries(mem.modes || {})) if (now - (r.t || 0) < MAP_OLD) weight[id] = Math.min(6, r.w || 0);
+    weight[here] = (weight[here] || 0) + 6;
+    for (const [id, w] of Object.entries(weight)) {
+      const ms = (((roomsLive || {})[id] || {}).mobIds || []).map((x) => D.monsters[x]).filter(Boolean); if (!ms.length || !w) continue;
+      all += w; hit += w * ms.filter((x) => x[key] === val).length / ms.length;
+    }
+    return (all ? 0.7 * hit / all : 0) + 0.04;
   }
   function cardValue(m, id) {
     const it = data().items[id], line = lineOf(m), b = it.cardBonuses || {}, k = CARD_X3.has(id) ? 3 : 1, caster = isCaster(m), tank = line === 'guardian', deals = isDealer(m); let v = 0;
     for (const s of ['str', 'agi', 'vit', 'int', 'dex']) v += (b[s] || 0) * k * ((CARD_STATS[line] || {})[s] || 0);
     if (caster) v += ((b.matk || 0) + 1.5 * (b.matkPercent || 0)) * (deals ? 1 : 0.6); else v += (b.atk || 0) * (deals ? 1 : 0.5);
     v += (b.def || 0) * k * (tank ? 1.5 : 0.4) + (b.maxHp || 0) * k / (tank ? 30 : 80) + (b.flee || 0) * k * (tank ? 0.3 : 0.1) + (b.maxSp || 0) * k / 40;
-    if (!caster) for (const [r, x] of Object.entries(it.cardDamageVsRace || {})) v += x * raceShare(r) * (deals ? 1.5 : 0.7);
-    for (const [r, x] of Object.entries(it.cardResistRace || {})) v += x * raceShare(r) * (tank ? 1 : 0.25);
+    // Race, element and boss damage count for magic too.
+    const h = CARD_HUNT[id] || {}, hurt = deals ? 1.5 : 0.7;
+    for (const [r, x] of Object.entries(it.cardDamageVsRace || {})) v += x * huntShare('race', r) * hurt;
+    for (const [q, x] of Object.entries(h.el || {})) v += x * huntShare('element', q) * hurt;
+    for (const [r, x] of Object.entries(it.cardResistRace || {})) v += x * huntShare('race', r) * (tank ? 1 : 0.25);
+    for (const [r, x] of Object.entries(h.exp || {})) v += x * huntShare('race', r) * 2;
+    for (const [r, x] of Object.entries(h.drop || {})) v += x * huntShare('race', r) * 0.5;
+    if (deals) v += (h.boss || 0) * 0.25; // bosses: a small part of the fighting
+    if (caster) v += (h.recharge || 0) * 0.5;
     const e = CARD_EXTRA[id]; if (e && (e[0] === line || (e[0] === 'hit' && deals && !caster) || (e[0] === 'tank' && tank))) v += e[1];
     return v;
   }
@@ -1549,7 +1573,7 @@
     for (const [id, n] of Object.entries(left)) {
       if (locked.includes(id)) continue;
       if (n > 0 && !pasted[id] && !no[id]) out.album.push(id);
-      else if (n > 0 && pasted[id] && best[id] < CARD_KEEP && !Object.values(D.items[id].cardDamageVsRace || {}).some((x) => x >= 20) && !no['r' + id]) out.recycle.push(id);
+      else if (n > 0 && pasted[id] && best[id] < CARD_KEEP && ![...Object.values(D.items[id].cardDamageVsRace || {}), ...Object.values((CARD_HUNT[id] || {}).el || {})].some((x) => x >= 20) && !no['r' + id]) out.recycle.push(id);
     }
     return out;
   }
@@ -2583,6 +2607,35 @@
       return a + (hit ? +n || 0 : 0);
     }, 0) - (o.base || 0);
   }
+  // Daily and weekly pay (and kill targets) follow the hunting group's power, x1 per 100, live. A weak carried
+  // member can drop a step: ready ones wait for it to come back, but never past 20:00 (they end at midnight).
+  function questHold() {
+    const s = (party().diarias || {}).escala, lv = fieldMembers().map((m) => m.level); if (!s || lv.length < 2) return false;
+    if (Math.max(...lv) - Math.min(...lv) < cfg.catchUpGap) { if (mem.questScale !== s) { mem.questScale = s; saveMem(); } return false; }
+    return s < (mem.questScale || 0) && new Date(Date.now()).getHours() < 20;
+  }
+  // A map daily no usable map finishes within 3 h is swapped, when its pay is at least 3x the price of the swap.
+  function dailySwap() {
+    const p = party(), d = p.diarias, D = data(); if (!d || !D || !roomsLive || (d.trocasHoje || 0) >= 3) return null;
+    const { eligible } = mapContext(); if (eligible.length < 3) return null; // too little known to call one unreachable
+    const cost = Math.max(2500, 500 * (p.nivelMaisAlto || Math.max(...p.members.map((m) => m.level))));
+    if (p.zeny - cost < zenyKeep()) return null;
+    const perH = Math.max(2000, rates().kills || 6000);
+    const week = (d.semanais || []).find((o) => o.tipo === 'diarias' && !o.entregue), share = week ? ((week.premio || {}).zeny || 0) / (week.alvo || 12) : 0;
+    for (const o of d.lista || []) {
+      const rem = (o.alvo || 0) - dailyHave(o), pay = ((o.premio || {}).zeny || 0) + share;
+      if (o.entregue || !DAILY_MAP.includes(o.tipo) || rem <= 0 || pay < 3 * cost) continue;
+      if (!eligible.some((r) => rem / (perH * dailyShare(o, r)) <= 3)) return { o, cost, pay };
+    }
+    return null;
+  }
+  // Part of a map's kills (or drops per kill) that count for a daily.
+  function dailyShare(o, r) {
+    const D = data(), ms = (((roomsLive[r.id] || {}).mobIds) || []).map((id) => D.monsters[id]).filter(Boolean); if (!ms.length) return 0;
+    if (o.tipo === 'mapa') return r.id === o.chave ? 1 : 0;
+    if (o.tipo === 'coleta') return ms.reduce((a, m) => a + (m.drops || []).filter((x) => x.itemId === o.chave).reduce((q, x) => q + (x.dropRate || 0) * ((x.minQty || 1) + (x.maxQty || 1)) / 2, 0), 0) / ms.length;
+    return ms.filter((m) => (o.tipo === 'raca' ? m.race : m.element) === o.chave).length / ms.length;
+  }
   function dailyPick(eligible) {
     const d = party().diarias, D = data(); if (!d || !D || !roomsLive) return null;
     const perH = Math.max(2000, Math.min(6000, rates().kills || 2500));
@@ -2592,10 +2645,7 @@
       if (o.entregue || !DAILY_MAP.includes(o.tipo)) continue;
       const rem = (o.alvo || 0) - dailyHave(o); if (rem <= 0) continue; // done: the quest task hands it in
       for (const r of eligible) {
-        const ms = (((roomsLive[r.id] || {}).mobIds) || []).map((id) => D.monsters[id]).filter(Boolean); if (!ms.length) continue;
-        const f = o.tipo === 'mapa' ? (r.id === o.chave ? 1 : 0)
-          : o.tipo === 'coleta' ? ms.reduce((a, m) => a + (m.drops || []).filter((x) => x.itemId === o.chave).reduce((q, x) => q + (x.dropRate || 0) * ((x.minQty || 1) + (x.maxQty || 1)) / 2, 0), 0) / ms.length
-            : ms.filter((m) => (o.tipo === 'raca' ? m.race : m.element) === o.chave).length / ms.length;
+        const f = dailyShare(o, r);
         if (!f) continue;
         const hours = rem / (perH * f), pay = ((o.premio || {}).zeny || 0) + share;
         if (hours > 3 || pay / hours < 60000) continue;
@@ -2610,6 +2660,13 @@
   // at most one visit an hour (lab/eng/noise-map.js: about 8 min of exp lost a day).
   const MAP_NEAR = 0.8, MAP_WINDOWS = 2, MAP_VISIT = 30 * 60000, MAP_PACE = 3600e3, MAP_MOVE = 2 / 60; // 2 min to change maps
   const mapText = (x) => `${roomName(x.id)} ${fmtN(x.m.exp)}/h`;
+  // A Codex tier with nothing left to pay (tier 1, or already bought) that still needs drops from this map.
+  function freeTier(id) {
+    const D = data(), r = (roomsLive || {})[id];
+    if (!D || !r || !r.mobIds || !cfg.features.codex || !codexSnap || codexSnap.locked) return null;
+    const t = codexTiers(party(), r, D.monsters, D.items).find((x) => !x.done);
+    return t && t.open && t.itens.some((x) => x.pede - x.entregue > bagCount(x.itemId)) ? t : null;
+  }
   function expPick(pool, lvAvg) {
     // Highest EXP-tagged map we qualify for (falls back to the highest map): the guess while nothing is measured.
     const l = pool.slice().sort((x, y) => (y.exp - x.exp) || (y.lv - x.lv)), top = l.filter((r) => r.lv <= lvAvg + 1)[0] || l[0];
@@ -2645,6 +2702,11 @@
     // Stay unless another map is ahead by more than the windows can tell apart, the walk included.
     const at = got.includes(here) ? here : null;
     const pick = !at ? best : got.find((x) => x !== at && x.m.exp * (1 - MAP_MOVE) - at.m.exp > MODE_NOISE * Math.sqrt(1 / at.m.n + 1 / x.m.n) * best.m.exp) || at;
+    // Its exp bonus stays for good: fill it on a map at most 10% behind the best.
+    if (!freeTier(pick.id)) {
+      const open = got.filter((x) => x.m.exp >= 0.9 * best.m.exp && freeTier(x.id)), c = open.includes(at) ? at : open[0];
+      if (c) return { room: c.id, why: `codex: ${mapText(c)} measured, tier ${freeTier(c.id).u} needs only drops (+${freeTier(c.id).bonus}% exp for good)` };
+    }
     const next = got.find((x) => x !== pick), guess = all.filter((x) => !got.includes(x) && x.id !== pick.id).sort((a, b) => b.e - a.e)[0];
     return { room: pick.id, why: `exp: ${mapText(pick)} measured${next ? `, next ${mapText(next)}` : guess && guess.e ? `, next ${roomName(guess.id)} ~${fmtN(guess.e)}/h guessed` : ''}` };
   }

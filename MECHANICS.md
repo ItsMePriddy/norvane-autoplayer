@@ -33,7 +33,7 @@ late talent.
 | [ ] | Endless talent (after the tree is full) | +1 stat per level for material; needed late | `evoluirSemFim` |
 | [~] | Costumes and enchants | v1.17.0, Wizards only: other classes showed no measurable gain | `encantar` `escolherEncanto` `ressortearEncanto` `vestirCostume` `liberarChapeuSimples` `guardarCostume` `sortearCostumeDeChefe` `botao-chapeus-simples` |
 | [ ] | Second enchant line | needs 5 different non-plain costumes of one slot (up to 60 coins) | |
-| [ ] | Recycle spare costumes | a little zeny per copy | `reciclarCostume` `reciclarRepetidos` |
+| [-] | Recycle spare costumes | max(1000, lv^2 x 5) = 25k z at Lv 70, under a minute of income; duplicates only come from random boxes | `reciclarCostume` `reciclarRepetidos` |
 | [-] | Homunculus | Alchemists only; none in the plan | `botao-homunculo` `escolherHomunculo` `evoluirHomunculo` `usarSkillDoHomunculo` `usarMoonlight` |
 
 ## Gear and items
@@ -64,7 +64,7 @@ late talent.
 | [ ] | **Tower** | from Lv 70: a charge every 12 h, 2 kept. Pays Tower coins | `torre` `pagarAndar` `comprarFolhaDaTorre` `usarFolhaDaTorre` |
 | [ ] | **Relics** | from Lv 70, bought with Tower coins | `reliquias` `criarReliquia` `refinarReliquia` `trocarConjuntoDeReliquias` |
 | [x] | Treasure Maps | | `mapas_do_tesouro` `abrirMapaAntigo` `guardarMapaAntigo` |
-| [ ] | Reroll a Treasure Map's rules | costs fragments; the forge needs those more for now | `resortearRegrasDoMapa` `resortearAteARegra` |
+| [-] | Reroll a Treasure Map's rules | 10 armor fragments a reroll, about two chests' worth; the forge needs those for the 10-piece bonus | `resortearRegrasDoMapa` `resortearAteARegra` |
 | [-] | Map Domain | measured: loses exp and zeny | `dominio` `conquistarMapa` `subirNivelDaGuilda` |
 | [x] | Champions | hunted when met | `guardarCampeoes` |
 | [x] | Offline hunting | uses the last map | `offline` `iniciarCatchUpOffline` `gastarContratoOffline` |
@@ -73,7 +73,7 @@ late talent.
 
 | | Mechanic | State | Game names |
 |---|---|---|---|
-| [x] | Quests, requests, dailies | swapping a daily costs zeny: never | `botao-missoes` `iniciarMissao` `resgatarMissao` `aceitarPedido` `entregarPedido` `entregarDiaria` `trocarDiaria` |
+| [x] | Quests, requests, dailies | a daily no map finishes within 3 h is swapped when it pays 3x the swap price (500 x top level), 3 a day at most; ready dailies wait while a weak carried member lowers the pay step (not past 20:00) | `botao-missoes` `iniciarMissao` `resgatarMissao` `aceitarPedido` `entregarPedido` `entregarDiaria` `trocarDiaria` |
 | [x] | Season pass and attendance are claimed (today's cell only, costs nothing) | | `coletarPresenca` `resgatarDegrau` `resgatarTudoDaTemporada` `resgatarAtrasados` |
 | [x] | Codex, gear Codex, Bestiary | | `codex` `botao-codex` `botao-bestiario` `abrirDegrau` `abrirDegrauDeConjunto` `entregarEmpilhavel` `entregarPeca` `entregarTudoNoCodex` `entregarOuGuardar` `entregarMarcosDoCodex` |
 | [-] | Looks: hair, colors, aura, titles | no effect on fights | `botao-visual` `pintarCostume` `escolherAura` `escolherTitulo` |
@@ -129,7 +129,7 @@ Details and code evidence: `docs/notes/A1.md` to `A6.md`. Work that follows from
 |---|---|---|
 | [x] | Guide pages read against code and script | `guide-primeiros-passos` `guide-cacada` `guide-offline` `guide-status-e-builds` `guide-skills-e-rotacao` `guide-classes` `guide-equipamento` `guide-armario` `guide-visual` `guide-grupo` `guide-chefes` `guide-debuffs` `guide-torre` `guide-reliquias` `guide-poder` `guide-forja` `guide-cartas` `guide-codex` `guide-talentos` `guide-missoes` `guide-loja-mvp` `guide-configuracoes` `guide-consulta-itens` `guide-consulta-skills` `guide-licoes` |
 | [-] | Fixed map area: off on every normal map, no bonus to gain | `areaEscolhida` |
-| [ ] | Offline map: clear a stale one (none set today) | `offlineRoomId` |
+| [-] | Offline map: only the player sets one ("Hunt offline"); left as chosen | `offlineRoomId` |
 | [ ] | After a boss: "caca" saves about 20 s per fight | `depoisDoChefe` |
 | [-] | Queue and hunt defaults are right; the script changes maps itself | `modoDaFila` `filaDeCaca` `aoVoltar` `campeaoNaHora` `chefesFavoritos` |
 | [-] | No effect found in the engine, or tutorial only | `stamina` `cacadaDeTreino` |
@@ -146,5 +146,5 @@ Details and code evidence: `docs/notes/A1.md` to `A6.md`. Work that follows from
 
 1. Tower and relics, before the party reaches Lv 70.
 2. Boss profile, then the dodge and target switches: free settings, never measured.
-3. Kitchen for MVP fights.
-4. Second enchant line, recycling spare costumes.
+3. Kitchen for MVP fights (only after a lost first fight).
+4. Second enchant line.
