@@ -842,12 +842,16 @@
     for (const id of field.concat(p.members.map((m) => m.id).filter((x) => !field.includes(x)))) {
       if (!await selectMember(id)) continue;
       const before = wornMap(member(id));
-      firstProps('onAutoEquip').onAutoEquip(); await sleep(120);
+      firstProps('onAutoEquip').onAutoEquip(); await sleep(200);
       if (!field.includes(id) || member(id).jobId === 'novice' || !data()) continue;
       const target = setTarget(member(id), before);
-      for (const [slot, e] of Object.entries(target).sort((a, b) => (b[0] === 'weapon') - (a[0] === 'weapon'))) { // a two-handed weapon first: it frees the shield
-        const h = firstProps('onAutoEquip'); if (!h || !h.onEquip || party().activeId !== id) break;
-        if ((member(id).equipped || {})[slot] !== e.instanceId) { h.onEquip(e.instanceId); await sleep(60); }
+      const off = () => Object.entries(target).filter(([slot, e]) => (member(id).equipped || {})[slot] !== e.instanceId);
+      for (let pass = 0; pass < 2 && off().length; pass++) { // a busy computer applies clicks late: wait for the result, then try once more
+        for (const [, e] of off().sort((a, b) => (b[0] === 'weapon') - (a[0] === 'weapon'))) { // a two-handed weapon first: it frees the shield
+          const h = firstProps('onAutoEquip'); if (!h || !h.onEquip || party().activeId !== id) break;
+          h.onEquip(e.instanceId); await sleep(60);
+        }
+        await waitFor(() => !off().length, 1000);
       }
       const after = wornMap(member(id));
       if (Object.keys({ ...before, ...after }).some((k) => (before[k] || {}).instanceId !== (after[k] || {}).instanceId)) {

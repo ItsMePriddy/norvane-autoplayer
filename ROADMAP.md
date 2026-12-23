@@ -20,7 +20,7 @@ Goal: Lv 99, full gear, then rebirth, as fast as possible; then alts to fill the
 - [x] Ranked list of findings (below), every coverage name settled or assigned
 
 ## Phase 1b: Stop the leaks (small releases, one topic each)
-- [ ] F1 Keep a full 10-piece set together; swap to a new set only when it is as complete
+- [x] F1 Keep a full 10-piece set together, unless it costs a damage dealer the better weapon tier (v1.18.1, L1, note F1)
 - [ ] F2 Boss safety rule with the tank's DEF, tested boss by boss on L2 (F3: the Lv 80+ MVP for rebirth)
 - [ ] F6 Wizard rotation always keeps one single-target spell
 - [ ] F7 Enchants: find out why none was bought; stop fixed cast at two 0.5 s slots
