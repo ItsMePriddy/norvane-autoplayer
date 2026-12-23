@@ -51,7 +51,7 @@ Goal: Lv 99, full gear, then rebirth, as fast as possible; then alts to fill the
 - [x] Never interrupt a hunt test, boss fight or Arena
 
 ## Phase 4: Skills, rotations, triggers
-- [ ] Per plan class: minimum targets. Wizards done; Knight 1 or 2 is a tie (P5-seat); Crusader and Hunter open
+- [x] Per plan class: minimum targets. Wizards and Crusader now fire from one monster on, Hunter's build already did, Knight 1 or 2 is a tie (notes P4-wizard-rotation, P4-min-targets, P5-seat)
 - [x] Boss profile: area skills also on a lone boss. Golden Thief Bug 4 of 4 in 130 s against 3 of 4 in 166 s (v1.21.0, L2; applied on L1)
 - [x] Dodge, fight back, preferred target: six variants on L2, 590k to 622k, all inside the spread between rounds. Defaults stay (note P4-switches)
 - [x] Debuff answers for bosses: the Priest knows Cure, so Heal clears all five; gear break has no answer in the game (notes A4, P4-switches)
@@ -66,7 +66,7 @@ Goal: Lv 99, full gear, then rebirth, as fast as possible; then alts to fill the
 - [ ] Confirm the winner on L1
 
 ## Phase 6: The rest of the ranked list
-- [ ] Gear, cards, forge, second enchant line (`unverified` set bonus types), costume recycling, Kitchen, endless talent, Codex order, Treasure Map rerolls, offline map, quests, MVP coins, Dominion (`unverified`)
+- [x] Each item done or left out with a reason (notes P6-rest, F1, F19-F5; MECHANICS): gear, cards, forge, second enchant line (`unverified` set bonus types), costume recycling, Kitchen, endless talent, Codex order, Treasure Map rerolls, offline map, quests, MVP coins, Dominion (`unverified`)
 
 ## Phase 7: Roster automation and final check
 - [ ] Script applies the Phase 5 plan: create, seat, bench, level alts, 3 saved parties

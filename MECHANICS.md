@@ -20,7 +20,7 @@ late talent.
 | [-] | Set piece box (`comprarCaixa`, `abrirCaixaDaMochila`) | 5 | always uncommon; the forge makes better pieces |
 | [-] | Treasure Map (`comprarMapaDoTesouro`) | 4 | champions drop more than get used |
 | [-] | 10 Elunium, Oridecon, Phracon or Emveretarcon (`buyEquipmentWithCoins`) | 1 | the party has a surplus |
-| [ ] | Tower charge | 10, then 20 | look at it together with the Tower |
+| [-] | Tower charge above the level cap | 10, then 20: one charge is a few minutes of climbing; the script uses every charge it gets (note P3-tower) |  |
 
 ## Growth
 
@@ -30,9 +30,9 @@ late talent.
 | [x] | Builds, stats, skills, rotation | custom Wizard build; class change window answered | `trocarDeBuild` `guardarBuildPropria` `investirSkillsDaBuild` `botao-status` `botao-skills` |
 | [x] | Character slots | slots over 100k are the player's call | `segundo_personagem` `terceiro_personagem` `quarto_personagem` `quinto_personagem` `sexto_personagem` `buyPartySlot` `comprarVaga` `abrirVagasPeloNivel` `botao-grupo` |
 | [x] | Talents | value per zeny | `talentos` `evoluirTalento` `evoluirTalentoAteOMaximo` `botao-talentos` |
-| [ ] | Endless talent (after the tree is full) | +1 stat per level for material; needed late | `evoluirSemFim` |
+| [-] | Endless talent (after the tree is full) | the tree itself still costs about 276M z, 2-3 days of income; look again when it is full | `evoluirSemFim` |
 | [~] | Costumes and enchants | v1.17.0, Wizards only: other classes showed no measurable gain | `encantar` `escolherEncanto` `ressortearEncanto` `vestirCostume` `liberarChapeuSimples` `guardarCostume` `sortearCostumeDeChefe` `botao-chapeus-simples` |
-| [ ] | Second enchant line | needs 5 different non-plain costumes of one slot (up to 60 coins) | |
+| [-] | Second enchant line | needs 5 different costumes of one slot, up to 60 MVP coins; coins go to the fixed-cast enchants first (+15% on L2) |  |
 | [-] | Recycle spare costumes | max(1000, lv^2 x 5) = 25k z at Lv 70, under a minute of income; duplicates only come from random boxes | `reciclarCostume` `reciclarRepetidos` |
 | [-] | Homunculus | Alchemists only; none in the plan | `botao-homunculo` `escolherHomunculo` `evoluirHomunculo` `usarSkillDoHomunculo` `usarMoonlight` |
 
@@ -46,7 +46,7 @@ late talent.
 | [x] | Cards and album | | `cartas` `botao-cartas` `reciclarCarta` `reciclarSobrando` `entregarCostumesDoAlbum` |
 | [x] | Selling, drop rules | | `venda_automatica` `sellAllMaterials` `sellPriceFor` |
 | [x] | Storage, gifts, old boxes | | `botao-armazem` `botao-de-caixa` `coletarDoArmazem` `coletarTudoDoArmazem` `abrirCaixaDoArmazem` `abrirCaixaAntiga` `guardarNoArmazem` `botao-mensagens` `resgatarPresente` `entregarPresenteDaPromocao` |
-| [ ] | Kitchen and food | a +5 dish costs 10k z per dose for about +6% damage of one character; look again for MVP fights | `cozinha` `cozinhar` `guardarIngredientesDaCozinha` `comprarComida` `comerUm` `comerNoGrupo` `comerSozinho` |
+| [-] | Kitchen and food | a +5 dish costs 10k z per dose for about +6% of one character; beaten bosses are collected without a fight, so it would only help a first win | `cozinha` `cozinhar` `guardarIngredientesDaCozinha` `comprarComida` `comerUm` `comerNoGrupo` `comerSozinho` |
 | [-] | Shop gear for zeny | drops and the forge are better | `buyEquipment` |
 | [-] | Wardrobe (saved outfits of gear and build) | the script sets both directly | `trocarPecaDoConjunto` `botao-armario` `guardarNoArmario` `vestirDoArmario` `vestirArmarioDoGrupoSalvo` `guardarGrupo` |
 
@@ -58,7 +58,7 @@ late talent.
 | [x] | Mini-bosses, MVP rooms, queue, collection | no MVP win seen live yet | `miniboss` `botao-fila` `iniciarFila` `avancarFila` `iniciarColeta` `coletarOChefe` |
 | [x] | Fight speed in boss rooms and the Tower | v1.17.0 sets 3x once | `onVelocidade` |
 | [x] | Boss profile | v1.21.0: a copy of the hunting settings without minimum targets, so area skills also hit a lone boss (21% faster, L2). A profile the player made is left alone | `onPerfilChefeChange` `onToggleSoEmChefe` `onToggleSoSuporteEmChefe` |
-| [ ] | Dodge and fight-back switches, preferred target, traps | not measured yet | `onToggleNaoFogeDeArea` `onToggleNaoRevida` `onDefinirAlvoPreferido` `onAlternarArmadilha` |
+| [-] | Dodge and fight-back switches, preferred target, traps | six variants measured, all a tie (note P4-switches): defaults stay. No plan class uses traps | `onToggleNaoFogeDeArea` `onToggleNaoRevida` `onDefinirAlvoPreferido` `onAlternarArmadilha` |
 | [-] | Branches that summon a boss | highest level² x 400 z for a mini and x 2,000 for an MVP (1.74M and 8.7M at Lv 66), doubling each time that day: far too dear for 1-2 coins | `usarGalho` |
 | [x] | Arena | v1.18.0: 5 fights a day from Lv 60, bots first, 1 coin and 20k z per win. The player asked for it (ranked against others) | `lutarNaArena` |
 | [x] | **Tower** | feature `tower`: climb when the climbers got stronger (Crusader, Wizard, Priest), else collect; leave when one stands. Hunting beats it for exp. `docs/notes/P3-tower.md` | `torre` `pagarAndar` `comprarFolhaDaTorre` `usarFolhaDaTorre` |
@@ -130,14 +130,14 @@ Details and code evidence: `docs/notes/A1.md` to `A6.md`. Work that follows from
 | [x] | Guide pages read against code and script | `guide-primeiros-passos` `guide-cacada` `guide-offline` `guide-status-e-builds` `guide-skills-e-rotacao` `guide-classes` `guide-equipamento` `guide-armario` `guide-visual` `guide-grupo` `guide-chefes` `guide-debuffs` `guide-torre` `guide-reliquias` `guide-poder` `guide-forja` `guide-cartas` `guide-codex` `guide-talentos` `guide-missoes` `guide-loja-mvp` `guide-configuracoes` `guide-consulta-itens` `guide-consulta-skills` `guide-licoes` |
 | [-] | Fixed map area: off on every normal map, no bonus to gain | `areaEscolhida` |
 | [-] | Offline map: only the player sets one ("Hunt offline"); left as chosen | `offlineRoomId` |
-| [ ] | After a boss: "caca" saves about 20 s per fight | `depoisDoChefe` |
+| [-] | After a boss: "caca" | saves about 20 s per fight; only first wins are fought, a few per week | `depoisDoChefe` |
 | [-] | Queue and hunt defaults are right; the script changes maps itself | `modoDaFila` `filaDeCaca` `aoVoltar` `campeaoNaHora` `chefesFavoritos` |
 | [-] | No effect found in the engine, or tutorial only | `stamina` `cacadaDeTreino` |
 | [-] | Support options: defaults fit the plan classes | `alvoDeSuporte` `suporteTotal` `apoiador` |
-| [ ] | Wardrobe: free build and gear swap for bosses, Tower, Arena | `armario` `armarioDaArena` `vagaDoArmario` `vestirSozinho` |
+| [-] | Wardrobe: free build and gear swap for bosses, Tower, Arena | boss settings already cover the rotation (4 of 4 wins); a second build needs its own skill points plan for a few fights per week | `armario` `armarioDaArena` `vagaDoArmario` `vestirSozinho` |
 | [-] | Set bonus type and stats: the class defaults are best | `tipoDoConjunto` `atributosDoConjunto` `principal` `secundario` |
-| [ ] | Saved parties: useful once there is a second party (Phase 7) | `gruposSalvos` `grupoPadrao` `lider` |
-| [ ] | Tower team and mode (Phase 3) | `escolhidos` `modo` `companheiros` |
+| [-] | Saved parties | the script seats the party itself; Tower and Arena choose their three without touching the field | `gruposSalvos` `grupoPadrao` `lider` |
+| [x] | Tower team and mode | best three without a repeated class, climbs or collects (note P3-tower) | `escolhidos` `modo` `companheiros` |
 | [-] | Relic sets: one set is enough at first | `conjuntoDeReliquia` `reliquiasGuardadas` |
 | [-] | Game's own auto Codex and auto food: they ignore the script's reserves | `codexAutomatico` `comidaAutomatica` `comidaAutomaticaPausada` |
 | [-] | Endless attribute talent: needs about 276M zeny first | `talentosAtributos` |

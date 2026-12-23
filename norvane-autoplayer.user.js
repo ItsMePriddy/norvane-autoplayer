@@ -712,7 +712,8 @@
     // Measured on the real page (docs/notes/P4-wizard-rotation.md): area spells from one monster on and no Thunderstorm beside
     // them gave +12% party exp at Job 20, +11% at Job 30 and +60% at Job 50 over waiting for 2-3 monsters.
     wizard: [['wz_stormgust', 1], ['wz_vermilion', 1], ['wz_meteor', 1], ['wz_heavendrive', 1], ['mg_thunderstorm', 2], ['BOLT', 0]],
-    crusader: [['cr_grandcross', 2], ['cr_holycross', 0], ['sw_bash', 0]],
+    // Grand Cross from one monster on: +10% party exp over from two (7 rounds, docs/notes/P4-min-targets.md).
+    crusader: [['cr_grandcross', 1], ['cr_holycross', 0], ['sw_bash', 0]],
     knight: [['kn_bowlingbash', 2], ['kn_brandishspear', 2], ['sw_bash', 0]],
     priest: [['pr_magnus', 3]],
   };
@@ -1844,16 +1845,16 @@
   // carried ones much more. Character above the monster: its own table.
   const CUT_CARRIED = [[10, 1], [15, 0.8], [20, 0.6], [25, 0.35], [30, 0.15]];
   const CUT_ABOVE = [[35, 0.1], [30, 0.35], [25, 0.6], [20, 0.85], [10, 0.95]];
+  function cutFor(lv, mobLv, top) {
+    const d = mobLv - lv;
+    if (d <= 0) return (CUT_ABOVE.find(([k]) => -d >= k) || [0, 1])[1];
+    if (lv >= top - 10) return d <= 10 ? 1 : Math.max(0.25, 1 - (d - 10) * 0.05);
+    const i = CUT_CARRIED.findIndex(([k]) => d <= k); if (i <= 0) return i ? 0.15 : 1;
+    const [a, x] = CUT_CARRIED[i - 1], [b, y] = CUT_CARRIED[i]; return x + ((d - a) / (b - a)) * (y - x);
+  }
   function levelCut(mobLv) {
     const f = fieldMembers(), top = Math.max(...f.map((m) => m.level));
-    const one = (lv) => {
-      const d = mobLv - lv;
-      if (d <= 0) return (CUT_ABOVE.find(([k]) => -d >= k) || [0, 1])[1];
-      if (lv >= top - 10) return d <= 10 ? 1 : Math.max(0.25, 1 - (d - 10) * 0.05);
-      const i = CUT_CARRIED.findIndex(([k]) => d <= k); if (i <= 0) return i ? 0.15 : 1;
-      const [a, x] = CUT_CARRIED[i - 1], [b, y] = CUT_CARRIED[i]; return x + ((d - a) / (b - a)) * (y - x);
-    };
-    return f.reduce((a, m) => a + one(m.level), 0) / f.length;
+    return f.reduce((a, m) => a + cutFor(m.level, mobLv, top), 0) / f.length;
   }
   const killExp = (v) => (v.mobs.reduce((a, m) => a + (m.baseExp || 0) * levelCut(m.level || 1), 0) / v.mobs.length) * v.mult;
   // Party base exp/h measured on a map by the hunting mode windows: the chosen mode, else the best one. Fresh: same
