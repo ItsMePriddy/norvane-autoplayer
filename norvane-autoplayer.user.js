@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.16.1
+// @version      1.17.0
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.16.1';
+  const VERSION = '1.17.0';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -174,6 +174,7 @@
       materials: true,   // sell materials the Codex and quests do not need
       refine: true,      // refine worn set gear while it is cheap
       bosses: true,      // fight each safe boss once, then collect the beaten ones off cooldown
+      enchant: true,     // costumes and fixed-cast enchants on Wizards; MVP coins go there first
       cards: true,       // socket useful cards, one of each to the album, recycle spares
       treasure: true,    // run Treasure Maps for armor fragments, or before the bag is full
       forge: true,       // craft missing set pieces, fuse, reroll weapon affixes, dismantle for fragments
@@ -1153,8 +1154,8 @@
       for (const e of use) held.add(e.instanceId);
       if (sum < 100) out.hold[x.e.rarity] = 1;
     }
-    // MVP coins: 6 raise an affix to its maximum (attack: 20%). Only on weapons that stay for 10 more levels.
-    if (bagCount('mvp_coin') >= 6) for (const m of field.filter(isDealer)) {
+    // MVP coins left over from the enchants: 6 raise an affix to its maximum (attack: 20%). Only on weapons that stay for 10 more levels.
+    if (bagCount('mvp_coin') >= 6 && !enchPlan().coinsHeld) for (const m of field.filter(isDealer)) {
       const e = wornIn(m, 'weapon'), x = e && setOf(e.itemId); if (!x || x.fam < top || refused('max' + e.instanceId)) continue;
       const next = D.items[pieceId(x.fam + 1, x.line, 'weapon')]; if (next && (next.requiredLevel || 1) <= m.level + 10) continue;
       const i = (e.affixes || []).findIndex((a) => a.kind === PCT(isCaster(m)) && a.value <= 15); if (i < 0) continue;
@@ -1267,6 +1268,116 @@
     }
     await forgeTab(0, 'onRefine'); // the window remembers its tab; Refine expects its own
     await closeModals();
+  }
+
+  // ---- Costume enchants and MVP coins (decoded, measured in the engine) ----
+  // A slot (head, eyes, mouth, back) with any costume on carries one enchant. A roll costs highest level² x 30
+  // zeny and shows 3 of 10 types; the first roll of the account is free. Only "fixed cast" (0.1-0.5 s) on Wizards
+  // moved the kill count: about +8% / +20% / +23% for one / three / four slots on both, on maps Lv 62-73. Magic attack,
+  // cast %, defense ignored, and attack speed on the others stayed within noise, so nothing is spent on them.
+  // Coins: 12 raise an enchant to its maximum, 12 buy a random back costume (that slot has no cheap ones). The
+  // 6-coin weapon affix measured +0-4%, so it only gets what is left over.
+  const ENCH_WANT = 'conjuracao_fixa', ENCH_MAX = 0.5, ENCH_PRICE = 12, CAPE_PRICE = 12;
+  const PLAIN = { topo: ['orelha_de_gato', 'chapeu_de_poring', 'gorro_de_natal', 'girassol', 'antenas_verdes', 'laco_grande', 'orelha_de_coelho'], meio: ['oculos_escuros', 'oculos_de_gatinho', 'orelhas_de_elfo', 'monoculo', 'orelhas_de_anjo', 'tapa_olho'], baixo: ['flor_romantica', 'folha_romantica', 'cigarro', 'bigode', 'sino_de_gato', 'torrada_crocante'] };
+  const CAPES = { '2026-09': 'asas_do_aniversario aquario_do_galapago asas_do_sol asas_do_primeiro_lugar asas_do_segundo_lugar ursinho_noel asas_de_anjo_esvoacantes asas_de_baldur asas_sombrias capa_de_laco'.split(' '), '2026-10': 'foice_de_baphomet foice_sombria manto_do_dark_lord asas_de_aranha sexto_sentido_satanico praga_da_valquiria magnus_dominus halo_violeta asas_misticas manto_rubro_do_cajado'.split(' '), '2026-11': 'bolsa_do_gato_aventureiro bolsa_do_filir bolsa_de_baby_shark angeling_gigante tubarao_gigante labrys asas_de_leticia pena_de_papilio mochila_da_planta prancha_de_surfe'.split(' '), '2026-12': 'caudas_da_raposa_branca boneca_de_gato_branca coelhao bolsa_de_gato_preto bolsa_de_laco bolsa_do_coracao bolsa_de_urso leque_do_unicornio espada_de_tris bolsa_do_garm_bebe'.split(' ') };
+  const ALBUM_CAPES = ['espada_de_thanatos', 'livro_magico_gigante', 'asas_de_corvo'];
+  const ENCH_SLOTS = ['topo', 'meio', 'baixo', 'capa'], ENCH_NAME = { topo: 'head', meio: 'eyes', baixo: 'mouth', capa: 'back' };
+  const topLevel = () => Math.max(1, ...party().members.map((m) => m.level || 1));
+  const rollPrice = () => Math.max(5000, topLevel() ** 2 * 30), plainPrice = () => Math.max(2000, topLevel() ** 2 * 10);
+  const enchOf = (m, s) => ((m.encantos || {})[s] || [])[0] || null;
+  const wears = (m, s) => ((m.visual || {}).costumes || {})[s];
+  function freeCostume(s) { // an owned one nobody wears; plain ones may be worn by everybody
+    const own = party().guardaRoupa || {};
+    if (s !== 'capa') return PLAIN[s].find((id) => own[id] > 0) || null;
+    return [...Object.values(CAPES).flat(), ...ALBUM_CAPES].find((id) => (own[id] || 0) > party().members.filter((m) => Object.values((m.visual || {}).costumes || {}).includes(id)).length) || null;
+  }
+  // The next step only: { what, m, slot, zeny, coins }.
+  function enchPlan() {
+    const p = party(), c = cash(), coins = bagCount('mvp_coin'), roll = rollPrice(), mine = mem.enchMine || {};
+    const out = { next: null, casters: [], coinsHeld: false };
+    const list = fieldMembers().filter((m) => lineOf(m) === 'arcane' && isSecond(m.jobId)).sort((a, b) => b.level - a.level); out.casters = list;
+    if (!cfg.features.enchant || !list.length) return out;
+    const refused = (k) => ((mem.enchNo || {})[k] || 0) > Date.now();
+    const good = (m, s) => (enchOf(m, s) || {}).tipo === ENCH_WANT;
+    // A slot the player enchanted stays as it is; one of ours is rolled again until fixed cast shows up.
+    const open = (m, s) => !good(m, s) && (!enchOf(m, s) || mine[m.id + s]) && !refused(m.id + s);
+    const pend = list.find((m) => m.encantoEmEscolha && mine['open' + m.id]); if (pend) { out.next = { what: 'choose', m: pend, slot: pend.encantoEmEscolha.slot, zeny: 0, coins: 0 }; return out; }
+    const ready = list.filter((m) => !m.encantoEmEscolha);
+    const shop = (p.abertos || []).includes('loja_de_chefes');
+    const low = ready.flatMap((m) => ENCH_SLOTS.filter((s) => good(m, s) && enchOf(m, s).valor < ENCH_MAX && wears(m, s) && !refused('max' + m.id + s)).map((s) => ({ m, slot: s, v: enchOf(m, s).valor }))).sort((a, b) => a.v - b.v);
+    const bare = ready.filter((m) => !wears(m, 'capa') && !enchOf(m, 'capa'));
+    const cape = shop && !refused('cape') && bare.length > 0 && !freeCostume('capa');
+    out.coinsHeld = low.length > 0 || cape || list.some((m) => ENCH_SLOTS.some((s) => open(m, s))); // the forge leaves the coins alone
+    // Coins first, they cost no zeny: the weakest enchant if that gains 0.25 s, then a back costume, then the rest.
+    const picks = ((p.albumDeCartas || {}).escolhasDeCostume || 0) > 0;
+    if (cape && picks) { out.next = { what: 'pick', m: bare[0], slot: 'capa', zeny: 0, coins: 0 }; return out; }
+    if (coins >= ENCH_PRICE && low.length && low[0].v <= 0.25) { out.next = { what: 'max', ...low[0], zeny: 0, coins: ENCH_PRICE }; return out; }
+    if (coins >= CAPE_PRICE && cape) { out.next = { what: 'cape', m: bare[0], slot: 'capa', zeny: 0, coins: CAPE_PRICE }; return out; }
+    if (coins >= ENCH_PRICE && low.length && !cape) { out.next = { what: 'max', ...low[0], zeny: 0, coins: ENCH_PRICE }; return out; }
+    const free = !p.members.some((m) => m.encantoEmEscolha || Object.values(m.encantos || {}).some((l) => l && l.some(Boolean)));
+    for (let i = 0; i < ENCH_SLOTS.length; i++) for (const m of ready) { // one slot on every Wizard before a second one
+      const s = ENCH_SLOTS[i]; if (!open(m, s)) continue;
+      const have = wears(m, s) || freeCostume(s); if (!have && s === 'capa') continue; // coins only
+      const buy = have ? 0 : plainPrice(), cost = buy || (wears(m, s) ? (free ? 0 : roll) : 0);
+      // The first slot is worth most and may use normal savings; later slots wait until zeny is plentiful.
+      const ok = !cost || (p.zeny - cost - (buy && !free ? roll : 0) >= Math.max(cfg.zenyReserve, (i ? 2 : 1) * c.line) && (c.mode === 'rich' || (i === 0 && c.mode === 'ok')));
+      const step = { what: !have ? 'buy' : !wears(m, s) ? 'wear' : 'roll', m, slot: s, zeny: cost, coins: 0, id: have || PLAIN[s][0] };
+      if (ok) out.next = step; else out.wait = step;
+      return out;
+    }
+    return out;
+  }
+  const enchText = (x) => { const n = ENCH_NAME[x.slot]; return { choose: `settle the open enchant offer (${n})`, pick: 'take a free back costume (card album reward)', cape: 'buy a back costume for 12 MVP coins', max: `raise fixed cast on the ${n} costume to 0.5 s (12 MVP coins)`, buy: `buy a plain ${n} costume for an enchant slot`, wear: `put on a ${n} costume for its enchant slot`, roll: `roll the ${n} enchant for shorter casts` }[x.what] + (x.zeny ? ` for ${fmtN(x.zeny)} z` : ''); };
+  // The costume tab's own actions; they sit on the equipment panel, no window has to open.
+  const costumeActs = () => { const h = firstProps('costumes', (q) => q.costumes && q.costumes.props && q.costumes.props.acoes && typeof q.costumes.props.acoes.encantar === 'function'); return h && h.costumes.props.acoes; };
+  async function taskEnchant() {
+    if (anyModalOpen() || userBusy() || !data() || !due('enchant', 30000)) return;
+    let x = enchPlan().next; if (!x) return;
+    const live = () => party().members.find((q) => q.id === x.m.id), no = (k, h = 1) => { mem.enchNo = mem.enchNo || {}; mem.enchNo[k] = Date.now() + h * 3600e3; saveMem(); };
+    const a = costumeActs(); if (!a) { if (due('enchNoPanel', 600000)) log('enchant: the equipment panel was not found'); return; }
+    mem.enchMine = mem.enchMine || {}; const z0 = party().zeny, c0 = bagCount('mvp_coin');
+    if (x.what === 'cape') {
+      const h = firstProps('onLojaMvp'); if (!h) { no('cape'); return; }
+      h.onLojaMvp(); const shop = await waitFor(() => firstProps('onComprarCaixaDeCostume'), 1500);
+      if (shop) {
+        const own = party().guardaRoupa || {}, lot = Object.keys(CAPES).sort((q, r) => CAPES[q].filter((id) => own[id]).length - CAPES[r].filter((id) => own[id]).length)[0]; // fewest owned: 5 different ones open a second enchant line
+        shop.onComprarCaixaDeCostume(lot, 'capa'); await sleep(300);
+      }
+      await closeModals();
+      if (bagCount('mvp_coin') < c0) log(`coins: bought a back costume for ${x.m.name} (12 MVP coins, ${bagCount('mvp_coin')} left)`); else { no('cape'); log('coins: the back costume could not be bought; next try in 1 h'); }
+      return;
+    }
+    if (x.what === 'pick') {
+      const id = Object.values(CAPES).flat().find((q) => !(party().guardaRoupa || {})[q]);
+      if (!id || !a.escolherCostume(id)) no('cape'); else log(`enchant: took a free back costume for ${x.m.name} (card album reward)`);
+      return;
+    }
+    if (x.what === 'max') {
+      a.cravar(x.m.id, x.slot, 0); await sleep(200);
+      if (bagCount('mvp_coin') < c0) log(`coins: ${x.m.name}'s ${ENCH_NAME[x.slot]} enchant, fixed cast ${x.v} s -> 0.5 s (12 MVP coins)`); else no('max' + x.m.id + x.slot);
+      return;
+    }
+    if (x.what === 'buy') { const ok = a.liberarSimples(x.id); await sleep(150); if (!ok) { no(x.m.id + x.slot); return; } x = { ...x, what: 'wear' }; }
+    if (x.what === 'wear') {
+      const v = live().visual || { sexo: 'm', penteado: 1 };
+      a.vestir(x.m.id, { ...v, costumes: { ...(v.costumes || {}), [x.slot]: x.id } }); await sleep(200);
+      spent += Math.max(0, z0 - party().zeny);
+      if (!wears(live(), x.slot)) { no(x.m.id + x.slot); log(`enchant: ${x.m.name} could not put on the ${ENCH_NAME[x.slot]} costume`); return; }
+      log(`enchant: ${x.m.name} wears a ${ENCH_NAME[x.slot]} costume${z0 > party().zeny ? ` (${fmtN(z0 - party().zeny)} z)` : ''}; it opens an enchant slot`); return;
+    }
+    if (x.what === 'roll') {
+      mem.enchMine['open' + x.m.id] = 1; saveMem();
+      a.encantar(x.m.id, x.slot, 0); await sleep(200);
+      if (!live().encantoEmEscolha) { delete mem.enchMine['open' + x.m.id]; no(x.m.id + x.slot); log(`enchant: the roll for ${x.m.name} was refused`); return; }
+    }
+    const e = live().encantoEmEscolha; if (!e) return;
+    const val = (o) => (o.tipo === ENCH_WANT ? 100 + o.valor : o.tipo === 'conjuracao_variavel' ? 2 + o.valor / 100 : o.tipo === 'matk' ? 1 + o.valor / 100 : o.tipo === 'penetracao_magica' ? 0.5 : 0);
+    const best = e.opcoes.map((o, i) => [val(o), i]).sort((q, r) => r[0] - q[0])[0], cur = enchOf(live(), e.slot), keep = cur && val(cur) >= best[0];
+    a.escolherEncanto(x.m.id, keep ? null : best[1]); await sleep(200);
+    if (live().encantoEmEscolha) { no(x.m.id + x.slot); return; }
+    delete mem.enchMine['open' + x.m.id]; mem.enchMine[x.m.id + e.slot] = 1; saveMem();
+    const cost = Math.max(0, z0 - party().zeny); spent += cost; const got = e.opcoes[best[1]];
+    log(`enchant: ${x.m.name} ${ENCH_NAME[e.slot]}: ${got.tipo === ENCH_WANT && !keep ? `fixed cast -${got.valor} s` : 'no fixed cast offered, will roll again'} (${cost ? fmtN(cost) + ' z' : 'free'})`);
   }
 
   // ---- cards ----
@@ -2336,6 +2447,13 @@
     else { (mem.bossLost = mem.bossLost || {})[f.id] = { power: partyPower() }; log(`boss: lost to ${name}; next try at ${Math.ceil(partyPower() * 1.12)} power`); }
     saveMem();
   }
+  // Boss rooms and the Tower can run at 1x, 2x or 3x; one button cycles through them and the game remembers it.
+  // Set to 3x once: a speed the player picks afterwards stays.
+  async function fightSpeed() {
+    if (mem.speedSet || userBusy()) return;
+    for (let i = 0; i < 2 && (party().velocidadeDaLuta || 1) < 3; i++) { const h = firstProps('onVelocidade'); if (!h) return; h.onVelocidade(); await sleep(150); }
+    if ((party().velocidadeDaLuta || 1) === 3) { mem.speedSet = 1; saveMem(); log('boss: fights now run at 3x speed'); }
+  }
   async function taskBosses() {
     bossSettled();
     const p = party();
@@ -2416,7 +2534,7 @@
       if (ph !== 'town' && ph !== 'playing') { status = 'phase: ' + ph; if (cfg.features.popups) await taskPopups(); return; }
       const F = cfg.features;
       if (ph === 'playing' && inBossRoom()) { // a boss fight: hands off until it is over
-        status = S().progress.mapaAntigo ? 'Treasure Map run: everything else waits' : 'boss fight: everything else waits'; lastAliveCount = null; modeSeg = null; if (F.popups) await taskPopups(); return;
+        status = S().progress.mapaAntigo ? 'Treasure Map run: everything else waits' : 'boss fight: everything else waits'; lastAliveCount = null; modeSeg = null; if (F.bosses) await fightSpeed(); if (F.popups) await taskPopups(); return;
       }
       trackWipes(); trackPotions(); trackMode();
       doing = 'dialogs and pop-ups'; if (F.popups) await taskPopups();
@@ -2430,6 +2548,7 @@
       doing = 'collecting'; if (F.collect) await taskCollect();
       doing = 'Bestiary'; if (F.bestiary) await taskBestiary();
       doing = 'party'; await taskParty();
+      doing = 'enchants'; if (F.enchant) await taskEnchant();
       doing = 'Codex'; if (F.codex) await taskCodex();
       doing = 'materials'; if (F.materials) await taskMaterials();
       doing = 'bosses'; if (F.bosses) await taskBosses();
@@ -2611,7 +2730,7 @@
   }
 
   // What the script will do next, soonest first. eta null = informational.
-  const INTERVAL = { bestiary: 60e3, equip: 90e3, sell: 180e3, storage: 300e3, mail: 900e3, questWindow: 120e3, party: 60e3, codex: 600e3, talents: 120e3, skills: 60e3, materials: 120e3, forge: 180e3, bosses: 60e3, treasure: 60e3, cards: 300e3, refine: 180e3, potions: 60e3 };
+  const INTERVAL = { bestiary: 60e3, equip: 90e3, sell: 180e3, storage: 300e3, mail: 900e3, questWindow: 120e3, party: 60e3, codex: 600e3, talents: 120e3, skills: 60e3, materials: 120e3, forge: 180e3, bosses: 60e3, treasure: 60e3, cards: 300e3, enchant: 30e3, refine: 180e3, potions: 60e3 };
   const nextRun = (name) => Math.max(0, (lastRun[name] || 0) + INTERVAL[name] - Date.now());
   function upNext() {
     const out = []; const F = cfg.features; const now = Date.now();
@@ -2658,6 +2777,7 @@
     if (F.materials) out.push({ eta: nextRun('materials'), text: 'Sell materials', routine: true });
     if (F.bosses && bossRooms) { const x = bossPlan(); if (x.collect.length || x.fight) out.push({ eta: nextRun('bosses'), text: x.collect.length ? `Collect ${x.collect.length} beaten boss${x.collect.length > 1 ? 'es' : ''}` : `Fight ${esc(bossRooms[x.fight.id].name)}` }); }
     if (F.forge && forgeOpen() && roomsLive) { const x = forgeStep(forgePlan()); if (x) out.push({ eta: nextRun('forge'), text: `Forge: ${esc(forgeText(x))}` }); }
+    if (F.enchant && data()) { const x = enchPlan(), y = x.next || x.wait; if (y) out.push({ eta: x.next ? nextRun('enchant') : null, text: `${esc(y.m.name)}: ${esc(enchText(y))}${x.next ? '' : ' (waiting for zeny)'}` }); }
     if (F.refine) { const x = nextRefine(); if (x) out.push({ eta: nextRun('refine'), text: `Refine ${esc(x.m.name)}'s ${esc(x.name)} to +${x.l + 1} for ${fmtN(x.z)} z` }); }
     if (F.sell) out.push({ eta: nextRun('sell'), text: 'Sell', routine: true });
     if (F.quests) out.push({ eta: nextRun('questWindow'), text: 'Quests', routine: true });
@@ -2727,6 +2847,7 @@
     sell: 'Sell surplus gear up to your auto-sell rarity every 3 min',
     materials: 'Turn on "sell materials on drop" and sell the pile in the bag; open Codex tiers, quests and refining keep what they need, locked items are never sold',
     bosses: 'Fight each boss once when it is safe (under 8 min, no hit above 12% of the tank\'s HP), then collect the loot of beaten bosses every time they are off cooldown',
+    enchant: 'Put costumes on Wizards and enchant them for shorter casts (+19% kills measured); MVP coins go there first',
     cards: 'Socket cards that help the wearer into current gear, paste one of each other card in the album, recycle spares for 10-30k zeny each',
     treasure: 'Run Treasure Maps (about 5 min each) when the Forge needs armor fragments, a daily asks for one, or 45 of the 50 slots are full; maps with two chests first',
     forge: 'Craft missing set pieces and gear Codex sets, fuse spare pieces into better weapons, reroll weapon affixes until they carry 14%+ attack, convert fragments, and choose per rarity whether drops are sold, dismantled or kept for fusion',
@@ -3047,7 +3168,7 @@
   }
   if (window.NVA && window.NVA.stop) window.NVA.stop(); // re-injection replaces the old instance
   window.NVA = {
-    state: S, phase, decideRoom, objectives, trackerLines, forecast, mapContext, talentPlan, mercWants, cash, refinePlan, bossPlan, setBossRooms: (x) => { bossRooms = x; }, partyDps, treasurePlan, bestiaryDue, bestiaryPick, modeHabit, modeScores, modeLine, dailyPick, cardPlan, cardValue, forgePlan, forgeStep, forgeText, gearCodex, codexPicks, potionWant, spWant, modeTarget, modeRec, trackMode, mapValue, estimate, materialKeep, data, partyWants, planSlots, skillsDiff, wantedRotation, planBuild, codex: () => codexSnap, lastRun, config: cfg, memory: mem, log: logLines, tick, propsWith, version: VERSION,
+    state: S, phase, decideRoom, objectives, trackerLines, forecast, mapContext, talentPlan, mercWants, cash, refinePlan, bossPlan, setBossRooms: (x) => { bossRooms = x; }, partyDps, treasurePlan, bestiaryDue, bestiaryPick, modeHabit, modeScores, modeLine, dailyPick, cardPlan, enchPlan, enchText, cardValue, forgePlan, forgeStep, forgeText, gearCodex, codexPicks, potionWant, spWant, modeTarget, modeRec, trackMode, mapValue, estimate, materialKeep, data, partyWants, planSlots, skillsDiff, wantedRotation, planBuild, codex: () => codexSnap, lastRun, config: cfg, memory: mem, log: logLines, tick, propsWith, version: VERSION,
     stop() { timers.forEach(clearInterval); const el = document.getElementById('nva-panel'); if (el) el.remove(); },
   };
   boot();

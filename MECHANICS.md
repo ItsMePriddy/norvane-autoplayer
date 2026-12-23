@@ -1,0 +1,126 @@
+# Every game mechanic and who handles it
+
+Built from the game's own code (1.0.15), not from memory. After every game update run
+`node coverage.js <index-*.js>`: it lists each unlock, main window, engine action and window action that neither this file nor the script names.
+A name here means "looked at and decided", not "automated": the status says which.
+
+[x] script does it · [~] partly · [ ] not automated yet, worth doing · [-] left out on purpose, reason given
+
+## MVP coins (`mvp`, `loja_de_chefes`, `gastarMoedasDeMvp`)
+
+Coins come from mini-bosses (25% drop on most), MVPs (1-2 each), an Arena win (1), season and attendance gifts, and a
+late talent.
+
+| | What coins buy | Price | Decision |
+|---|---|---|---|
+| [x] | Raise an enchant to its maximum (`cravarEncanto`) | 12 | first for a fixed-cast enchant of 0.25 s or less, last for the rest |
+| [x] | Random back costume (`comprarCaixaDeCostume`) | 12 | one per Wizard: opens the 4th enchant slot |
+| [~] | Raise a weapon affix to its maximum (`maximizarAfixo`) | 6 | measured +0-4% kills, so only with coins left over |
+| [-] | Costume of your choice (`escolherCostume`) | 24 | same slot for 12 from the random box. The free pick from 25 album cards is used |
+| [-] | Set piece box (`comprarCaixa`, `abrirCaixaDaMochila`) | 5 | always uncommon; the forge makes better pieces |
+| [-] | Treasure Map (`comprarMapaDoTesouro`) | 4 | champions drop more than get used |
+| [-] | 10 Elunium, Oridecon, Phracon or Emveretarcon (`buyEquipmentWithCoins`) | 1 | the party has a surplus |
+| [ ] | Tower charge | 10, then 20 | look at it together with the Tower |
+
+## Growth
+
+| | Mechanic | State | Game names |
+|---|---|---|---|
+| [x] | Classes, trials, rebirth trial | the rebirth MVP is fought by the player | `iniciarProva` `entregarProva` `entregarArmaDaVocacao` `renascer` `botao-classe` |
+| [x] | Builds, stats, skills, rotation | custom Wizard build; class change window answered | `trocarDeBuild` `guardarBuildPropria` `investirSkillsDaBuild` `botao-status` `botao-skills` |
+| [x] | Character slots | slots over 100k are the player's call | `segundo_personagem` `terceiro_personagem` `quarto_personagem` `quinto_personagem` `sexto_personagem` `buyPartySlot` `comprarVaga` `abrirVagasPeloNivel` `botao-grupo` |
+| [x] | Talents | value per zeny | `talentos` `evoluirTalento` `evoluirTalentoAteOMaximo` `botao-talentos` |
+| [ ] | Endless talent (after the tree is full) | +1 stat per level for material; needed late | `evoluirSemFim` |
+| [~] | Costumes and enchants | v1.17.0, Wizards only: other classes showed no measurable gain | `encantar` `escolherEncanto` `ressortearEncanto` `vestirCostume` `liberarChapeuSimples` `guardarCostume` `sortearCostumeDeChefe` `botao-chapeus-simples` |
+| [ ] | Second enchant line | needs 5 different non-plain costumes of one slot (up to 60 coins) | |
+| [ ] | Recycle spare costumes | a little zeny per copy | `reciclarCostume` `reciclarRepetidos` |
+| [-] | Homunculus | Alchemists only; none in the plan | `botao-homunculo` `escolherHomunculo` `evoluirHomunculo` `usarSkillDoHomunculo` `usarMoonlight` |
+
+## Gear and items
+
+| | Mechanic | State | Game names |
+|---|---|---|---|
+| [x] | Equip, refine | | `botao-equipar` `equiparMelhor` `equiparConjuntoMaisAlto` `refineEquipment` `refineLevel` `refineBonus` |
+| [x] | Forge: craft, fuse, affixes, dismantle, convert | | `forja` `botao-forja` `fabricarPeca` `fundir` `fundirPeloPlano` `desmontarPeca` `converterFragmentos` `converterFragmentosDeArma` `trocarAfixo` `escolherAfixo` `sortearAfixoDeTroca` `ressortearAfixo` |
+| [x] | Set stat and set bonus type (free switches) | measured on two maps: nothing clearly beats the game's defaults, Wizards already get -40% fixed cast; mana or life instead loses 14-24%. Left alone | `onAtributosDoConjunto` `onTipoDoConjunto` `onPapel` |
+| [x] | Cards and album | | `cartas` `botao-cartas` `reciclarCarta` `reciclarSobrando` `entregarCostumesDoAlbum` |
+| [x] | Selling, drop rules | | `venda_automatica` `sellAllMaterials` `sellPriceFor` |
+| [x] | Storage, gifts, old boxes | | `botao-armazem` `botao-de-caixa` `coletarDoArmazem` `coletarTudoDoArmazem` `abrirCaixaDoArmazem` `abrirCaixaAntiga` `guardarNoArmazem` `botao-mensagens` `resgatarPresente` `entregarPresenteDaPromocao` |
+| [ ] | Kitchen and food | a +5 dish costs 10k z per dose for about +6% damage of one character; look again for MVP fights | `cozinha` `cozinhar` `guardarIngredientesDaCozinha` `comprarComida` `comerUm` `comerNoGrupo` `comerSozinho` |
+| [-] | Shop gear for zeny | drops and the forge are better | `buyEquipment` |
+| [-] | Wardrobe (saved outfits of gear and build) | the script sets both directly | `trocarPecaDoConjunto` `botao-armario` `guardarNoArmario` `vestirDoArmario` `vestirArmarioDoGrupoSalvo` `guardarGrupo` |
+
+## Hunting and fights
+
+| | Mechanic | State | Game names |
+|---|---|---|---|
+| [x] | Map, hunting mode, puller, mercenary | | `escolherPuxadorDoGrupo` `contratarMercenaria` |
+| [x] | Mini-bosses, MVP rooms, queue, collection | no MVP win seen live yet | `miniboss` `botao-fila` `iniciarFila` `avancarFila` `iniciarColeta` `coletarOChefe` |
+| [x] | Fight speed in boss rooms and the Tower | v1.17.0 sets 3x once | `onVelocidade` |
+| [ ] | Boss profile | separate skills, potions and rest for boss fights; not looked at yet | `onPerfilChefeChange` `onToggleSoEmChefe` `onToggleSoSuporteEmChefe` |
+| [ ] | Dodge and fight-back switches, preferred target, traps | not measured yet | `onToggleNaoFogeDeArea` `onToggleNaoRevida` `onDefinirAlvoPreferido` `onAlternarArmadilha` |
+| [-] | Branches that summon a boss | 200k z for a mini, 1M z for an MVP, doubling each time that day: far too dear for 1-2 coins | `usarGalho` |
+| [ ] | **Arena** | from Lv 60: 5 fights a day, 1 coin and 20k z per win. Ranked against other players, so the player decides | `lutarNaArena` |
+| [ ] | **Tower** | from Lv 70: a charge every 12 h, 2 kept. Pays Tower coins | `torre` `pagarAndar` `comprarFolhaDaTorre` `usarFolhaDaTorre` |
+| [ ] | **Relics** | from Lv 70, bought with Tower coins | `reliquias` `criarReliquia` `refinarReliquia` `trocarConjuntoDeReliquias` |
+| [x] | Treasure Maps | | `mapas_do_tesouro` `abrirMapaAntigo` `guardarMapaAntigo` |
+| [ ] | Reroll a Treasure Map's rules | costs fragments; the forge needs those more for now | `resortearRegrasDoMapa` `resortearAteARegra` |
+| [-] | Map Domain | measured: loses exp and zeny | `dominio` `conquistarMapa` `subirNivelDaGuilda` |
+| [x] | Champions | hunted when met | `guardarCampeoes` |
+| [x] | Offline hunting | uses the last map | `offline` `iniciarCatchUpOffline` `gastarContratoOffline` |
+
+## Quests, collections, account
+
+| | Mechanic | State | Game names |
+|---|---|---|---|
+| [x] | Quests, requests, dailies | swapping a daily costs zeny: never | `botao-missoes` `iniciarMissao` `resgatarMissao` `aceitarPedido` `entregarPedido` `entregarDiaria` `trocarDiaria` |
+| [x] | Attendance, season pass | | `coletarPresenca` `resgatarDegrau` `resgatarTudoDaTemporada` `resgatarAtrasados` |
+| [x] | Codex, gear Codex, Bestiary | | `codex` `botao-codex` `botao-bestiario` `abrirDegrau` `abrirDegrauDeConjunto` `entregarEmpilhavel` `entregarPeca` `entregarTudoNoCodex` `entregarOuGuardar` `entregarMarcosDoCodex` |
+| [-] | Looks: hair, colors, aura, titles | no effect on fights | `botao-visual` `pintarCostume` `escolherAura` `escolherTitulo` |
+| [-] | Account and guide windows | the player's | `botao-conta` `botao-guia` |
+
+## Engine internals (nothing to decide)
+
+`abrirBarraDeConjuracao` `abrirRodaNaEntrada` `avancarDeArea` `avancarPorAmostra` `comerPeloKyrie` `criarAndarDaTorre`
+`criarPecaSimples` `criarPerfilDeChefe` `escolherSkillDeChefe` `gastarFlechaEncantada` `guardarConquistasFeitas`
+`guardarNoTalkieBox` `iniciarArea` `sortearCampeao` `sortearEstadosDeCarta`
+
+## Window actions reviewed
+
+Same thing as a mechanic above, by another button: `onAbandonar` `onAbrirCaixaDeConjunto` `onAbrirTesouros` `onAbrirTorre`
+`onAllocateStat` `onAlternarPasso` `onAlternarSuporte` `onAlternarSuporteTotal` `onAlvoDeSuporte` `onArmario`
+`onArmarioDaArena` `onBuy` `onColarSozinho` `onColarTodas` `onComer` `onComerUm` `onComidaAutomatica`
+`onComidasAutomaticas` `onComprar` `onComprarCaixa` `onComprarComida` `onComprarFolha` `onComprarMapa` `onContratar`
+`onCozinhar` `onCravar` `onDevolver` `onDevolverDaPilha` `onEncantar` `onEntregaAutomatica` `onEntregar`
+`onEntregarDiaria` `onEntregarPedido` `onEquip` `onEquiparConjunto` `onEscolherCostume` `onEscolherEncanto`
+`onEscolherTime` `onEvoluirAteOMaximo` `onEvoluirSemFim` `onExplorarTodos` `onFamiliasParaVender` `onFight`
+`onFightPelaProva` `onFundirAte` `onGuardarIngredientes` `onLiberarSimples` `onLimparSlot` `onLimparSupportSlot`
+`onLutar` `onLutarPelaProva` `onModoDaFila` `onMoveSupport` `onNovoSlot` `onPassoDaGuilda` `onPausarComida`
+`onPorTodas` `onPorTodasDeSuporte` `onReabrirTorre` `onReciclarSobrando` `onRenascer` `onResetar` `onResgatar`
+`onResortear` `onResortearAte` `onResortearTodos` `onRessortear` `onRessortearEncanto` `onRetomar` `onSellBackpack`
+`onSetSlot` `onSubir` `onUnequip` `onUnequipAll` `onUsarGalho` `onUsarGrupo` `onVenderNoDrop` `onVestirArmario`
+`onVestirSozinho` `onZerarEspera`
+
+Player's own (chat, looks, names, saves, favorites, what happens on return): `onAlternarPrivado` `onAlternarPlagio`
+`onAoVoltar` `onApagar` `onApagarGrupo` `onCampeaoNaHora` `onCidade` `onClearOfflineRoom` `onConnect` `onDepoisDoChefe`
+`onDisconnectInto` `onEnviarAgora` `onEscolherAura` `onEscolherTitulo` `onFavorito` `onGrupoPadrao` `onGuardarGrupo`
+`onOffline` `onPararDeRepetir` `onQuemAparece` `onRenomear` `onRenomearGrupo` `onReturnToTown` `onToggleFavorite`
+`onTravarCostume` `onTrocarDeSave`
+
+Window plumbing: `onAba` `onAbrir` `onAbrirBicho` `onAbrirCampeao` `onAbrirFila` `onAbrirMissoes` `onAbrirOffline`
+`onAbrirRanking` `onAcao` `onAdd` `onAplicar` `onBlur` `onChange` `onClick` `onClose` `onConcluir` `onConfirmar`
+`onContextMenu` `onCriar` `onDetalhesChange` `onDoubleClick` `onDragEnd` `onDragOver` `onDragStart` `onDrop` `onEntrou`
+`onError` `onFalar` `onFalarPedido` `onFechar` `onFila` `onFim` `onFocarSlot` `onFocus` `onIniciar` `onIr` `onIrPara`
+`onKeyDown` `onLimparFiltro` `onMouseEnter` `onMouseLeave` `onMove` `onMover` `onMudar` `onOpenClasse` `onOpenConfig`
+`onOpenRoomPicker` `onPagina` `onPasso` `onPercent` `onPickWhat` `onPointerCancel` `onPointerDown`
+`onPointerDownCapture` `onPointerEnter` `onPointerLeave` `onPointerMove` `onPointerUp` `onReiniciar` `onSalvar`
+`onReadyBeingFired` `onShaderError` `onScroll` `onSelecionar` `onSlot` `onSoltarSlot` `onSubmit` `onTirar` `onToggle` `onTrocarAba` `onVista` `onVitoria`
+`onZerar`
+
+## Next, in order
+
+1. Arena, if the player wants it: up to 5 coins a day.
+2. Tower and relics, before the party reaches Lv 70.
+3. Boss profile, then the dodge and target switches: free settings, never measured.
+4. Kitchen for MVP fights.
+5. Second enchant line, recycling spare costumes.

@@ -5,6 +5,8 @@ Status: [x] done and seen working live Â· [~] partly done or not verified live Â
 
 ## Mechanics
 
+The complete list, checked against the game's code, is in MECHANICS.md. After a game update run `node coverage.js <bundle>` first.
+
 | | Mechanic | State and next step |
 |---|---|---|
 | [x] | Map choice | trial > daily quest > Bestiary trip > catch-up > loot when short > gear > exp |
@@ -24,10 +26,12 @@ Status: [x] done and seen working live Â· [~] partly done or not verified live Â
 | [x] | Champions | left on "hunt when met": a champion pays only 1.0-1.4x a normal monster per HP, and the party goes after them anyway once 3-10 are around. Chasing at once only adds walking |
 | [-] | Map Domain (Dominion) | Checked again on game 1.0.13: not worth automating. Only a real hunt MVP conquers a map (an Echo does not), and only 7 maps have one: Orc Fields (44), Orc Dungeon (52), Sphinx (79), Metaling (85), Butterfly (94), Amatsu and Glast Heim Prison (97). It shows up by itself while hunting there. Each level: monster HP and attack +10%, loot +10% (not cards), exp per kill +3.3% (the game text says exp stays; the code raises it). Cost of level n: n x (3 map materials + 150-250 essence). Engine, Orc Dungeon: Lv 55 level 1 is within noise, level 3 and up lose exp and zeny; Lv 72 second jobs lose at every level (exp -5% at 1, -37% at 10). Talents still need about 22k essence on pages II-IV. Look again only when talents are finished |
 | [~] | Kitchen and food | request opens at Lv 50 (20 Meat, 20 Carrot, 5 Honey; kept in the bag, handed in by the quest task). Buying dishes is not automated on purpose: a +5 dish costs 10k z per character per dose for about +6% of that character's damage, and recipes to +5 cost 360k z. Revisit for MVP fights |
-| [ ] | MVP rooms, boss shop (MVP coins), boxes | the MVP request opens at Lv 50 and only counts mini-boss kills made after "talk" (the quest task clicks it). The boss planner already handles MVP rooms with the same safety rules. Unknown: whether collected mini-bosses count for the request. Shop: 5 coins = a set box where you choose the piece, always uncommon: worse than 6 coins on a weapon affix. v1.13.0 opens boxes in the bag |
+| [~] | Costume enchants, MVP coins | v1.17.0: Wizards get plain costumes and roll for shorter fixed cast. Engine, Lv 66 party on maps Lv 62-73, 8-10 runs each: one slot about +8% kills/h, three +20%, four at the maximum +23%. The 6-coin weapon affix gave +0-4%, so coins go to enchants first. A roll costs 131k z at Lv 66 and hits fixed cast 27% of the time, so about 480k z per slot. Tested with the game's own functions, not live yet |
+| [ ] | MVP rooms, boxes | the MVP request opens at Lv 50 and only counts mini-boss kills made after "talk" (the quest task clicks it). The boss planner already handles MVP rooms with the same safety rules. Unknown: whether collected mini-bosses count for the request. v1.13.0 opens boxes in the bag |
 | [~] | Dailies, weeklies, presence, season pass | v1.9.1: map follows open dailies (kill in map / race / element, collect); v1.10.3: fastest map; v1.10.4: the Codex leaves the items a daily is collecting. Weekly "12 dailies" pays 2.98M z + 8 gift boxes, so finish 3 a day. A swap costs 500 z x highest level: never clicked (its button looks like a claim button!). Attendance pays itself; season pass claimed since v1.10.1. All 3 dailies of the first day done live |
 | [ ] | Tower, relics | from Lv 70 |
-| [ ] | Homunculus, guild, arena | |
+| [ ] | Arena | from Lv 60: 5 fights a day, 1 MVP coin and 20k z per win; ranked against other players, so ask the player first |
+| [-] | Homunculus | Alchemists only, none in the plan |
 | [x] | Offline map, hunt route | offline hunting uses the last map hunted, which the script picks; best left unset. The route only rotates maps on a timer: not needed |
 | [-] | Chat, donations, account, party slots over 100k | the player's call |
 

@@ -175,6 +175,15 @@ Skill orders run through the engine (game 1.0.15, plan party, Spread):
 
 What the script does: Wizards get the custom build "NVA Wizard" (stats of `wizard_b`) instead of `wizard_b`, in an empty slot. After a promotion it takes the place of the usual free swap. A Wizard already on `wizard_b` switches only when that is free: the gain is limited to the climb around Lv 72. Everyone else stays on presets. Custom builds you made are never changed, replaced or overwritten.
 
+## Enchants and MVP coins (decoded, script v1.17.0)
+
+* Any costume in a slot (head, eyes, mouth, back) carries one enchant. Plain ones cost highest level² x 10 zeny (44k at Lv 66), once for the whole account. The back slot has no plain ones: 12 MVP coins.
+* A roll costs highest level² x 30 zeny (131k at Lv 66) and shows 3 of 10 types. The first roll of the account is free.
+* Only shorter **fixed cast** (0.1-0.5 s) on Wizards helped: about +20% kills/h with three slots, +23% with four at the maximum. Magic attack, cast %, attack speed and ignored defense stayed within noise.
+* Order: one slot on every Wizard, then the second, then the third. The first may use normal savings; the rest wait until zeny is plentiful.
+* Coins: raise a weak enchant (12), a back costume per Wizard (12), the other enchants (12), and only then the weapon affix (6).
+* Costumes and enchants you chose yourself are never replaced. The switch is "enchant" in Settings.
+
 ## Mercenary healer (decoded)
 
 * Available once you have 2+ characters. Hire 1, 3 or 8 hours, up to 24 h banked. Time only runs while hunting (online and offline).
