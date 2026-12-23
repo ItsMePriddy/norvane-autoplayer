@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.23.1
+// @version      1.23.2
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.23.1';
+  const VERSION = '1.23.2';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -3674,7 +3674,7 @@
     const p = party(); const R = rates();
     const field = new Set(fieldMembers().map((m) => m.id));
     const mc = mapContext();
-    let h = `<div class="n-dim" style="margin-bottom:5px">Exp split: <b>${p.expMode === 'nivelar' ? 'leader gets 65%' : 'even'}</b>${p.expMode === 'nivelar' ? ' (' + esc((p.members.find((m) => m.id === p.leaderId) || {}).name || '?') + ')' : ''} · hunting mode <b title="${esc(modeLine((mem.modes || {})[modeKey()] || { m: {} }) || 'not measured on this map yet')}">${HUNT_LABEL[p.modoDeCacada || 'junto']}</b> · slots ${p.slots}/6</div>`;
+    let h = `<div class="n-dim" style="margin-bottom:5px">Exp split: <b>${p.expMode === 'nivelar' ? 'leader gets 65%' : 'even'}</b>${p.expMode === 'nivelar' ? ' (' + esc((p.members.find((m) => m.id === p.leaderId) || {}).name || '?') + ')' : ''} · hunting mode <b title="${esc(modeLine((mem.modes || {})[S().progress.roomId] || { m: {} }) || 'not measured on this map yet')}">${HUNT_LABEL[p.modoDeCacada || 'junto']}</b> · slots ${p.slots}/6</div>`;
     for (const m of p.members) {
       const f = memberForecast(m, R);
       const pl = f.pl;
