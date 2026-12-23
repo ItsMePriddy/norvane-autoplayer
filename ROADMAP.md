@@ -58,18 +58,18 @@ Goal: Lv 99, full gear, then rebirth, as fast as possible; then alts to fill the
 - [x] NVA Wizard: the build stays, its rotation changed: +11 to +60% party exp on L2 (v1.24.0, note P4-wizard-rotation). Fixed cast enchants: +15% on L2 (note F7-F8)
 
 ## Phase 5: Party and the road to 99
-- [ ] Screen all 20 classes with tuned rotations at Lv 30, 50, 70, 85, 99 and reborn. `unverified`: the 6-slot plan
-- [ ] Best party per activity: levelling, zeny, gear, MVPs, Tower, Arena (`unverified` team)
-- [ ] Route in hours: main six to 99 first, alts along the way, or mixed
-- [ ] Alt recipe: leader mode, map level, carriers, swap order, gear passed down
-- [ ] Rebirth: when, order, one at a time or together
-- [ ] Confirm the winner on L1
+- [x] Classes screened at Lv 69 (18 variants) and 99 (12 classes, then 11 whole parties x 3 rounds): the 6-slot plan holds (notes P5-seat, P5-party99; 30, 50, 85 and reborn left out with reasons)
+- [x] Best party per activity: levelling, zeny, gear, MVPs, Tower, Arena (note P5-party99)
+- [x] Route in hours: main six to 99 first (about 47 h from Lv 73), then alts at 15-29 h each; along the way an alt takes about 51 h and the six stand still (note P5-route)
+- [x] Alt recipe: leads, five Lv 99 carriers, exp-tagged map up to about 14 levels above, one at a time in the Knight's seat (note P5-route)
+- [x] Rebirth: after 99 and full gear, one at a time, Hunter first, Crusader and Priest last; the switch stays the player's (notes P5-route, P7-rebirth)
+- [x] Confirm the winner on L1: it is the party that plays live, 1.4-1.5M exp/h at Lv 75 on 12-23
 
 ## Phase 6: The rest of the ranked list
 - [x] Each item done or left out with a reason (notes P6-rest, F1, F19-F5; MECHANICS): gear, cards, forge, second enchant line (`unverified` set bonus types), costume recycling, Kitchen, endless talent, Codex order, Treasure Map rerolls, offline map, quests, MVP coins, Dominion (`unverified`)
 
 ## Phase 7: Roster automation and final check
-- [ ] Script applies the Phase 5 plan: create, seat, bench, level alts, 3 saved parties
+- [x] Script applies the Phase 5 plan: creates, seats, benches and levels alts (v1.25.0, L2 and `simalts.js`; live only once the six are 99). Saved parties: not needed, the script seats the party itself
 - [x] Rebirth automation behind its switch, off until the player turns it on (v1.22.0, L2, note P7-rebirth). Fixed on the way: the quests task could turn in a rebirth with the switch off
 - [ ] Final live run of several hours; every box ticked or explained; coverage 0 gaps
 
