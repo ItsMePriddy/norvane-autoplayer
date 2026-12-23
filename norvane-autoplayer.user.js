@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.24.0
+// @version      1.25.0
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.24.0';
+  const VERSION = '1.25.0';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -160,6 +160,14 @@
     { first: 'swordsman', second: 'knight', b1: 'swordsman_agi', b2: 'knight_b', bT: 'lord_knight', role: 'damage: Bowling Bash' },
   ];
 
+  // Once the plan above is Lv 99 and geared, these are levelled one at a time in the last plan seat (docs/notes/P5-route.md).
+  // Characters outside the plan that fit a line are used first; the others are created.
+  const ALTS = [
+    { first: 'archer', second: 'bard', b1: 'archer_double', b2: 'bard_b', bT: 'clown', role: 'extra: songs' },
+    { first: 'merchant', second: 'alchemist', b1: 'merchant_economia', b2: 'alchemist_alt', bT: 'creator', role: 'extra: area damage' },
+    { first: 'swordsman', second: 'crusader', b1: 'swordsman_vit', b2: 'crusader_b', bT: 'paladin', role: 'extra: second tank' },
+  ];
+
   const DEFAULTS = {
     enabled: true,
     tickMs: 4000,
@@ -185,6 +193,7 @@
       collect: true,     // collect storage (boss drops) and patch gifts
       map: true,         // pick and switch hunting maps
       create: true,      // create the plan's missing characters
+      alts: true,        // once the plan is Lv 99 and geared: level extra characters one at a time
       lineup: true,      // field = plan characters by priority; others go to the bench when a plan character needs the seat
       leader: true,      // a character far behind leads (65% exp) and the party hunts its best leveling map
       huntMode: true,    // set party hunting mode
@@ -416,6 +425,26 @@
   // already that second class > still that first class > anyone of that class line;
   // ties go to the highest level. Novices then take the remaining slots in plan order.
   // Characters left over are "outside the plan" and kept as the player set them up.
+  // The six of the plan first: the alts only join the list once all of them are Lv 99 (reborn too, when that is on) and
+  // their gear has stayed complete for 30 min. A rebirth or a new gear tier before that starts the wait again.
+  const altsOn = () => cfg.features.alts && cfg.features.lineup && !!mem.altsFrom && Date.now() >= mem.altsFrom;
+  const planList = () => (altsOn() ? cfg.plan.concat(ALTS) : cfg.plan);
+  const isAlt = (m) => mem.planOf[m.id] === undefined || mem.planOf[m.id] >= cfg.plan.length;
+  function altsWatch() {
+    const p = party(), core = cfg.plan.map((_, i) => p.members.find((m) => mem.planOf[m.id] === i));
+    const was = mem.altsFrom, full = p.slots >= cfg.plan.length && core.every((m) => m && m.level >= MAX_BASE && (!cfg.features.rebirth || m.renascido));
+    if (!full) delete mem.altsFrom;
+    else if (!was || Date.now() < was) {
+      if (!was || (core.every((m) => fieldMembers().some((f) => f.id === m.id)) && mapContext().needy.length)) mem.altsFrom = Date.now() + 30 * 60000;
+    }
+    if (mem.altsFrom !== was) saveMem();
+  }
+  // The next one to level: whoever is furthest along, then the first one still to be created. null: nobody.
+  function altNext(slots, canCreate) {
+    if (!altsOn()) return null;
+    const m = party().members.filter((x) => isAlt(x) && x.level < MAX_BASE).sort((a, b) => b.level - a.level || b.exp - a.exp)[0];
+    return m || (canCreate && slots.some((s) => !s.m) ? 'new' : null);
+  }
   function assignPlan() {
     const p = party();
     const ids = new Set(p.members.map((m) => String(m.id)));
@@ -424,7 +453,7 @@
     const free = () => p.members.filter((m) => mem.planOf[m.id] === undefined);
     const byLevel = (a, b) => b.level - a.level || b.jobLevel - a.jobLevel;
     let changed = false;
-    const fill = (test) => cfg.plan.forEach((pl, i) => {
+    const fill = (test) => planList().forEach((pl, i) => {
       if (used.has(i)) return;
       const c = free().filter((m) => test(m, pl)).sort(byLevel)[0];
       if (c) { mem.planOf[c.id] = i; used.add(i); changed = true; }
@@ -438,7 +467,7 @@
   function planFor(m) {
     if (mem.planOf[m.id] === undefined) assignPlan();
     const i = mem.planOf[m.id];
-    return i === undefined ? null : cfg.plan[i] || null;
+    return i === undefined ? null : planList()[i] || null;
   }
   const SECOND_TO_FIRST = { knight: 'swordsman', crusader: 'swordsman', wizard: 'mage', sage: 'mage', hunter: 'archer', bard: 'archer', dancer: 'archer', priest: 'acolyte', monk: 'acolyte', blacksmith: 'merchant', alchemist: 'merchant', assassin: 'thief', rogue: 'thief' };
   const firstJobOf = (j) => SECOND_TO_FIRST[j] || j;
@@ -1020,7 +1049,7 @@
   // Rebirth reserve: the fee stays in hand for every planned character from this level on. Lv 97 -> 99 is still
   // 2.4M exp (about 50 h at 48k/h); six fees (7.71M) are 6.4 h of income at 1.2M/h, so it fills in time.
   const REBIRTH_FEE = 1285000, REBIRTH_SAVE_LV = 97;
-  const rebirthHold = () => REBIRTH_FEE * party().members.filter((m) => !m.renascido && m.level >= REBIRTH_SAVE_LV && planOfPeek(m)).length;
+  const rebirthHold = () => REBIRTH_FEE * party().members.filter((m) => !m.renascido && m.level >= REBIRTH_SAVE_LV && planOfPeek(m) && !isAlt(m)).length;
   const zenyKeep = () => cfg.zenyReserve + rebirthHold(); // no optional spending goes below this
   // ---- rebirth (decoded) ----
   // The trial: one MVP of Lv 80+ killed after it starts (a collected one counts, so does the queue's trial-only
@@ -1038,7 +1067,7 @@
   // Who starts a rebirth now: one at a time, five strong ones carry it, tank and healer last. null: nobody.
   function rebirthNext() {
     const p = party(), field = fieldMembers(), top = Math.max(...p.members.map((m) => m.level));
-    const planned = p.members.filter((m) => planOfPeek(m));
+    const planned = p.members.filter((m) => planOfPeek(m) && !isAlt(m));
     if (p.members.some(onTrial) || planned.some(climbing) || field.some((m) => top - m.level >= cfg.catchUpGap)) return null;
     const waiting = planned.filter((m) => !m.renascido), others = waiting.some((m) => !isCore(planOfPeek(m)));
     return waiting.filter((m) => m.jobId === planOfPeek(m).second && m.level >= MAX_BASE && m.jobLevel >= 50 && field.some((f) => f.id === m.id) && !(others && isCore(planOfPeek(m))))
@@ -1965,7 +1994,7 @@
     for (const m of p.members) planFor(m);
     const by = {};
     for (const m of p.members) { const i = mem.planOf[m.id]; if (i !== undefined && !by[i]) by[i] = m; }
-    return cfg.plan.map((pl, i) => ({ i, pl, m: by[i] || null }));
+    return planList().map((pl, i) => ({ i, pl, m: by[i] || null }));
   }
   // ---- hunting mode, measured ----
   // Which mode is best depends on the map, the party and its gear, and that drifts, so it is re-measured for as long
@@ -2204,6 +2233,8 @@
     const want = seats.slice(0, p.slots);
     // Leftover seats go to characters outside the plan (highest level first): extra hunters cost no exp.
     for (const m of p.members.filter((x) => mem.planOf[x.id] === undefined).sort((a, b) => b.level - a.level)) if (want.length < p.slots) want.push(m);
+    const alt = altNext(slots, canCreate);
+    if (alt && want.length && !want.includes(alt)) want[want.length - 1] = alt;
     const wantIds = new Set(want.filter((x) => x !== 'new').map((m) => m.id));
     // Bench order: outside the plan (lowest level first), then plan characters from the bottom of the plan.
     const rank = (m) => (mem.planOf[m.id] === undefined ? 1000 - m.level : mem.planOf[m.id]);
@@ -2227,7 +2258,9 @@
     const leaderMode = (p.expMode || 'igual') === 'nivelar';
     // Catch-up starts at catchUpGap. While it runs, the lead passes to the new lowest once the leader is 3+ levels above them; it ends at gap < 5.
     const leader = leaderMode ? field.find((m) => m.id === p.leaderId) : null;
-    const leadTo = gap >= cfg.catchUpGap || (leaderMode && gap >= 5 && (!leader || leader.level - low.level >= 3)) ? low : null;
+    // Beside a Lv 99 character the lowest always leads: what the capped ones get is lost.
+    const capped = low.level < MAX_BASE && Math.max(...lv) >= MAX_BASE;
+    const leadTo = gap >= cfg.catchUpGap || capped || (leaderMode && gap >= 5 && (!leader || leader.level - low.level >= 3)) ? low : null;
     const wantLeader = cfg.features.leader && field.length > 1 && (leadTo ? !(leaderMode && p.leaderId === low.id) : (leaderMode && gap < 5));
     const wantMode = cfg.features.huntMode && field.length >= 3 && (p.modoDeCacada || 'junto') !== modeTarget() && !refused(modeTarget());
     return { p, field, slots, missing, freeField, want, toAdd, toBench, wantCreate, wantPuller, rosterFull, gap, low, leaderMode, leadTo, wantLeader, wantMode };
@@ -2260,6 +2293,7 @@
 
   async function taskParty() {
     if (anyModalOpen() || userBusy() || !due('party', 60000)) return;
+    altsWatch();
     const w = partyWants();
     const merc = mercWants();
     if (!w.wantCreate && !w.toAdd.length && !w.toBench.length && !w.wantPuller && !w.wantLeader && !w.wantMode && !merc.want) return;
@@ -2288,7 +2322,7 @@
       else { modeRefused[md] = Date.now() + 15 * 60000; log(`party: the game refused hunting mode ${HUNT_LABEL[md]}`); }
     }
     if (w.wantLeader) {
-      if (w.leadTo) { pw().onSetLeader(w.low.id); log(`party: ${w.low.name} leads (65% exp) to catch up, gap ${w.gap}`); }
+      if (w.leadTo) { pw().onSetLeader(w.low.id); log(`party: ${w.low.name} leads (65% exp) ${isAlt(w.low) && altsOn() ? 'as the next extra character' : 'to catch up'}, gap ${w.gap}`); }
       else { pw().onSetLeader(w.p.leaderId); log('party: exp back to even split'); }
       await sleep(200);
     }
@@ -2316,6 +2350,7 @@
       }
     }
     await closeModals();
+    if (w.toAdd.length || w.wantCreate) delete lastRun.party; // who leads and the mode follow from the new field: next tick
   }
 
   // Open an entry of the catalog menu (bestiary / codex / talents).
@@ -2365,10 +2400,10 @@
   function roleCounts() {
     const c = { fisico: 0, conjurador: 0, suporte: 0, tank: 0, total: 0 };
     for (const m of fieldMembers()) {
-      const pl = m.jobId === 'novice' && mem.planOf[m.id] !== undefined ? cfg.plan[mem.planOf[m.id]] : null;
+      const pl = m.jobId === 'novice' && planOfPeek(m);
       c[pl ? ROLE_BUILD[pl.b2] || ROLE_JOB[pl.second] || 'fisico' : roleOf(m)]++; c.total++;
     }
-    for (const s of planSlots()) if (!s.m) { c[ROLE_BUILD[s.pl.b2] || ROLE_JOB[s.pl.second] || 'fisico']++; c.total++; }
+    for (const s of planSlots().slice(0, cfg.plan.length)) if (!s.m) { c[ROLE_BUILD[s.pl.b2] || ROLE_JOB[s.pl.second] || 'fisico']++; c.total++; }
     return c;
   }
   // Worth of one level, in rough "% party power" (stars +0.5% damage per role member, etc.).
@@ -3426,7 +3461,7 @@
     return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   }
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const planOfPeek = (m) => (mem.planOf[m.id] !== undefined ? cfg.plan[mem.planOf[m.id]] || null : null);
+  const planOfPeek = (m) => (mem.planOf[m.id] !== undefined ? planList()[mem.planOf[m.id]] || null : null);
   const HUNT_LABEL = { puxar: 'Puller', junto: 'Together', espalhado: 'Spread', puxar2: 'Puller (other member)' };
 
   // Set pieces worn, per family; `best` = highest family worn.
@@ -3614,6 +3649,7 @@
     collect: 'Collect storage (boss drops) and patch gifts',
     map: 'Choose and switch hunting maps',
     create: 'Create the plan\'s missing characters (one at a time, straight into the field)',
+    alts: 'Once the whole plan is Lv 99 and geared: level extra characters one at a time in the last seat, creating them when needed',
     leader: 'A character far behind leads (65% exp) on a map near its level',
     mercenary: 'Hire the mercenary healer only while nobody in the field has Heal',
     talents: 'Buy talent levels: best value per zeny for your roles',
@@ -3748,6 +3784,7 @@
         <span style="margin-left:auto">${m ? esc(m.name) + ` (Lv ${m.level}/${m.jobLevel})` + seat + bld : `<span class="n-dim">missing: ${i < p.slots ? 'created next' : SLOT_LEVEL[i + 1] ? `joins at party Lv ${SLOT_LEVEL[i + 1]} (field slot ${i + 1})` : 'created when a field slot frees'}</span>`}</span></div>
         ${st(0, 'Novice')} → ${st(1, `${title(pl.first)} <small>${esc(pl.b1)}</small>`)} → ${st(2, `${title(pl.second)} <small>${esc(pl.b2)}</small>`)} → ${st(3, `${title(REBIRTH[pl.second])} <small>${esc(pl.bT)}</small>`)}${skl}</div>`;
     });
+    if (cfg.features.alts) h += `<h4>Extra characters ${altsOn() ? '(levelling now)' : `(after the plan is Lv ${MAX_BASE} and geared)`}</h4>` + ALTS.map((a, i) => { const m = byIdx[cfg.plan.length + i]; return rowT(title(a.second), `${esc(a.role)}${m ? ` · ${esc(m.name)} Lv ${m.level}/${m.jobLevel}` : ''}`); }).join('');
     const off = p.members.filter((m) => mem.planOf[m.id] === undefined);
     if (off.length) h += '<h4>Not in plan (left to you)</h4>' + off.map((m) => rowT('', `${esc(m.name)} · ${jobLabel(m)} ${m.level}/${m.jobLevel}`)).join('');
     return h;
