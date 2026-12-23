@@ -47,12 +47,13 @@ Goal: Lv 99, full gear, then rebirth, as fast as possible; then alts to fill the
 
 ## Phase 3: Tower and relics (before Lv 70)
 - [x] Decode entry, charges, support role, leaf, coins, first relics (A5)
-- [x] Automate runs (team of 3, no class twice), buy and refine relics (P3-tower; not yet run on the live save)
-- [ ] Never interrupt a hunt test, boss fight or Arena
+- [x] Automate runs (team of 3, no class twice), buy and refine relics (v1.23.0; L1: first climb to record 39 in 9 min without a wipe, then collect +69 coins in 40 s; 524 coins became 17 relic pieces)
+- [x] Never interrupt a hunt test, boss fight or Arena
 
 ## Phase 4: Skills, rotations, triggers
 - [ ] Per plan class: skill order, 6 attack slots, minimum targets, support conditions, SP limits
-- [ ] Boss profile, dodge, fight back, preferred target, traps, full support
+- [x] Boss profile: area skills also on a lone boss. Golden Thief Bug 4 of 4 in 130 s against 3 of 4 in 166 s (v1.21.0, L2; applied on L1)
+- [ ] Dodge, fight back, preferred target
 - [ ] Debuff answers for bosses
 - [ ] `unverified`: NVA Wizard, fixed cast enchants. Then the classes of Phase 5
 
@@ -69,7 +70,7 @@ Goal: Lv 99, full gear, then rebirth, as fast as possible; then alts to fill the
 
 ## Phase 7: Roster automation and final check
 - [ ] Script applies the Phase 5 plan: create, seat, bench, level alts, 3 saved parties
-- [ ] Rebirth automation (player told first)
+- [x] Rebirth automation behind its switch, off until the player turns it on (v1.22.0, L2, note P7-rebirth). Fixed on the way: the quests task could turn in a rebirth with the switch off
 - [ ] Final live run of several hours; every box ticked or explained; coverage 0 gaps
 
 ## Ranked findings

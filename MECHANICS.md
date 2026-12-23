@@ -57,7 +57,7 @@ late talent.
 | [x] | Map, hunting mode, puller, mercenary | | `escolherPuxadorDoGrupo` `contratarMercenaria` |
 | [x] | Mini-bosses, MVP rooms, queue, collection | no MVP win seen live yet | `miniboss` `botao-fila` `iniciarFila` `avancarFila` `iniciarColeta` `coletarOChefe` |
 | [x] | Fight speed in boss rooms and the Tower | v1.17.0 sets 3x once | `onVelocidade` |
-| [ ] | Boss profile | separate skills, potions and rest for boss fights; not looked at yet | `onPerfilChefeChange` `onToggleSoEmChefe` `onToggleSoSuporteEmChefe` |
+| [x] | Boss profile | v1.21.0: a copy of the hunting settings without minimum targets, so area skills also hit a lone boss (21% faster, L2). A profile the player made is left alone | `onPerfilChefeChange` `onToggleSoEmChefe` `onToggleSoSuporteEmChefe` |
 | [ ] | Dodge and fight-back switches, preferred target, traps | not measured yet | `onToggleNaoFogeDeArea` `onToggleNaoRevida` `onDefinirAlvoPreferido` `onAlternarArmadilha` |
 | [-] | Branches that summon a boss | highest level² x 400 z for a mini and x 2,000 for an MVP (1.74M and 8.7M at Lv 66), doubling each time that day: far too dear for 1-2 coins | `usarGalho` |
 | [x] | Arena | v1.18.0: 5 fights a day from Lv 60, bots first, 1 coin and 20k z per win. The player asked for it (ranked against others) | `lutarNaArena` |
