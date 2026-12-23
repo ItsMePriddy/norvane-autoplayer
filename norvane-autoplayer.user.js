@@ -1996,6 +1996,11 @@
     saveMem();
     Object.assign(modeSeg, start());
   }
+  // A test window is being measured right now: leaving the map would throw it away (5 min at most).
+  function modeTesting() {
+    const x = modeSeg && Date.now() - modeSeg.seen < 60000 && (mem.modes || {})[S().progress.roomId], t = x && nextTest(x);
+    return !!(t && !t.in && t.arm === modeSeg.arm);
+  }
   function modeWiped() { // called on a wipe
     if (cfg.huntMode !== 'auto' || !calmRoom() || fieldMembers().length < 3) return;
     const arm = currentArm(); if (!arm || arm === 'junto') return; // Together is the safe fallback
@@ -2835,7 +2840,7 @@
   }
   async function taskTreasure() {
     treasureSettled();
-    if (anyModalOpen() || userBusy() || !data() || phase() !== 'playing' || S().progress.torre || party().filaDeChefes || !lastDecision) return;
+    if (anyModalOpen() || userBusy() || !data() || phase() !== 'playing' || S().progress.torre || party().filaDeChefes || !lastDecision || modeTesting()) return;
     const full = (party().mapasAntigos || []).length >= 45; // at 50 new maps are lost
     if (!(full ? /^(exp|gear|loot|catch-up|bestiary)/ : /^(exp|gear|loot)/).test(lastDecision.why)) return;
     const t = treasurePlan(); if (!t.run) return;
