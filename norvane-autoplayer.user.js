@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.18.3
+// @version      1.18.4
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.18.3';
+  const VERSION = '1.18.4';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -166,7 +166,8 @@
     features: {
       popups: true,      // NPC dialogs, tutorial "got it", summaries
       quests: true,      // start/claim quests, turn in trials, dailies, requests
-      jobs: true,        // job change at Job 10, second class at Job 50, rebirth trial at 99/50
+      jobs: true,        // job change at Job 10, second class at Job 50
+      rebirth: false,    // start the rebirth trial at 99/50: rebirth cannot be undone, so the player turns this on
       builds: true,      // pick builds per plan (the build then spends stat/skill points)
       skills: true,      // mobbing rotations: AoE first with min-target thresholds, priority mode, support slots
       equip: true,       // "equip best" for each character
@@ -196,9 +197,8 @@
     planVersion: PLAN_VERSION,
     cashLine: 25,           // zeny is short below (highest level)^2 x this: Lv 20 = 10k, Lv 40 = 40k, Lv 60 = 90k
     potionMaxShare: 0.4,    // fighters stop buying SP potions when potions cost over this share of income
-    codexMaxHours: 2,       // a paid Codex tier may cost at most this many hours of income
+    codexMaxHours: 2,       // a paid gear Codex set may cost at most this many hours of income
     zenyReserve: 50000,     // talents, Codex tiers and the mercenary never spend below this
-    mercMaxShare: 0.10,     // hire "just in case" only when she costs under this share of net zeny/h
     huntMode: 'auto',       // 'auto' (measured per map) | 'espalhado' (spread) | 'junto' (together) | 'puxar' (puller)
     mapMode: 'auto',        // 'auto' | 'exp' | 'gear' | 'manual'
     manualRoom: '',
@@ -603,7 +603,7 @@
         // A plan character on another build is moved to the plan's build: that also resets its skill
         // rotation and support skills to the build's. Free up to Lv 20 and once after; then Lv x 1,500 zeny.
         cost = buildSwapCost(m);
-        if (cost === 0 || party().zeny - cost >= cfg.zenyReserve) { want = target; align = true; }
+        if (cost === 0 || party().zeny - cost >= zenyKeep()) { want = target; align = true; }
       } else if (stale) want = target;
       if (!want || anyModalOpen() || userBusy()) continue;
       if (Date.now() - (mem.promotedAt[m.id] || 0) < 20000) continue; // the class change window is about to offer it for free
@@ -765,7 +765,7 @@
       const pl = planFor(m);
       const novReady = m.jobId === 'novice' && m.jobLevel >= 10;
       const secReady = FIRST_JOBS.includes(m.jobId) && m.jobLevel >= 50;
-      const rebirthReady = isSecond(m.jobId) && !m.renascido && m.level >= 99 && m.jobLevel >= 50;
+      const rebirthReady = cfg.features.rebirth && isSecond(m.jobId) && !m.renascido && m.level >= 99 && m.jobLevel >= 50;
       if (!novReady && !secReady && !rebirthReady) continue;
       if ((novReady || secReady) && !pl) continue; // character outside the plan: the player decides
       if (!due('job:' + m.id, 60000)) continue;
@@ -929,6 +929,11 @@
     if (mode !== was) { mem.cashMode = mode; saveMem(); log(`cash: ${was} -> ${mode} (${fmtN(z)} z, line ${fmtN(line)}${net !== null ? `, ${fmtN(net)}/h` : ''})`); }
     return { mode, z, line, net };
   }
+  // Rebirth reserve: the fee stays in hand for every planned character from this level on. Lv 97 -> 99 is still
+  // 2.4M exp (about 50 h at 48k/h); six fees (7.71M) are 6.4 h of income at 1.2M/h, so it fills in time.
+  const REBIRTH_FEE = 1285000, REBIRTH_SAVE_LV = 97;
+  const rebirthHold = () => REBIRTH_FEE * party().members.filter((m) => !m.renascido && m.level >= REBIRTH_SAVE_LV && planOfPeek(m)).length;
+  const zenyKeep = () => cfg.zenyReserve + rebirthHold(); // no optional spending goes below this
   const bagCount = (id) => ((party().inventory || []).find((i) => i.itemId === id) || {}).quantity || 0;
 
   // Most any NPC trial or request asks for (decoded). Twice that stays in the bag.
@@ -1066,7 +1071,7 @@
   const ARMOR_ORE = 250; // Elunium kept for the next tier: 6 characters x 9-10 pieces x 4 ores to +4
   const nextRefine = () => {
     if (!forgeOpen()) return null;
-    const c = cash(); const floor = c.mode === 'low' ? 2 * c.line : c.line; // short on zeny: nothing until it recovers
+    const c = cash(); const floor = (c.mode === 'low' ? 2 * c.line : c.line) + rebirthHold(); // short on zeny: nothing until it recovers
     return refinePlan(c.mode).find((x) => party().zeny - x.z >= floor && bagCount(x.ore) - (x.l >= 4 && x.ore === 'elunium' ? ARMOR_ORE : 0) >= x.n) || null;
   };
   async function taskRefine() {
@@ -1175,7 +1180,7 @@
   }
   function forgePlan() {
     const D = data(); const out = { craft: [], codex: [], fuse: null, max: null, choose: null, reroll: null, convert: null, scrap: [], hold: {}, demand: false }; if (!D) return out;
-    const p = party(), top = mapContext().topFam, z = p.zeny, c = cash(), floor = c.mode === 'low' ? 2 * c.line : c.line;
+    const p = party(), top = mapContext().topFam, z = p.zeny, c = cash(), floor = (c.mode === 'low' ? 2 * c.line : c.line) + rebirthHold();
     const refused = (k) => ((mem.forgeNo || {})[k] || 0) > Date.now();
     const all = p.equipmentInventory.concat(...p.members.map((m) => m.equipmentInventory || []));
     const roomsBy = Object.values(roomsLive || {});
@@ -1403,7 +1408,7 @@
       const have = wears(m, s) || freeCostume(s); if (!have && s === 'capa') continue; // coins only
       const buy = have ? 0 : plainPrice(), cost = buy || (wears(m, s) ? (free ? 0 : roll) : 0);
       // The first slot is worth most and may use normal savings; later slots wait until zeny is plentiful.
-      const ok = !cost || (p.zeny - cost - (buy && !free ? roll : 0) >= Math.max(cfg.zenyReserve, (i ? 2 : 1) * c.line) && (c.mode === 'rich' || (i === 0 && c.mode === 'ok')));
+      const ok = !cost || (p.zeny - cost - (buy && !free ? roll : 0) >= Math.max(cfg.zenyReserve, (i ? 2 : 1) * c.line) + rebirthHold() && (c.mode === 'rich' || (i === 0 && c.mode === 'ok')));
       const step = { what: !have ? 'buy' : !wears(m, s) ? 'wear' : 'roll', m, slot: s, zeny: cost, coins: 0, id: have || PLAIN[s][0] };
       if (ok) out.next = step; else out.wait = step;
       return out;
@@ -1939,14 +1944,11 @@
     const out = { left, perH, reason: null, hours: 0, want: false };
     if (!cfg.features.mercenary) { out.reason = null; return out; }
     if (p.members.length < 2) { out.block = 'needs 2 characters'; return out; }
-    const R = rates();
-    const recentWipe = wipes.some((w) => Date.now() - w.t < 30 * 60000);
+    // A healer in the field makes her ~3% of income for nothing measurable (2026-12-23, L2: 3+3 runs, a tie, no deaths).
     if (!hasHealer(field)) out.reason = 'no healer (Heal) in the field';
-    else if (recentWipe) out.reason = 'a wipe in the last 30 min';
-    else if (cash().mode !== 'low' && R.zeny > 0 && perH <= cfg.mercMaxShare * R.zeny) out.reason = `costs under ${Math.round(cfg.mercMaxShare * 100)}% of income`;
     // With no healer she is the party's only heal (Lv 12-27 on a new save), so the reserve
     // shrinks to one hour of her: a young save rarely holds the full reserve.
-    const reserve = !hasHealer(field) ? Math.min(cfg.zenyReserve, perH) : cfg.zenyReserve;
+    const reserve = (!hasHealer(field) ? Math.min(cfg.zenyReserve, perH) : cfg.zenyReserve) + rebirthHold();
     const spare = p.zeny - reserve;
     out.hours = [8, 3, 1].find((h) => left + h * 3600 <= 24 * 3600 && h * perH <= spare) || 0;
     out.want = !!out.reason && left < 3600 && out.hours > 0;
@@ -2075,7 +2077,8 @@
     return 0;
   }
   const essence = () => ((party().inventory || []).find((i) => i.itemId === 'traco_de_talento') || {}).quantity || 0;
-  let pendingCodex = null; // a Codex tier waiting for zeny gets paid before talents
+  let pendingCodex = null; // a worthwhile Codex exp tier not bought yet: it goes before talents III / IV
+  let codexJudged = false; // the Codex has been weighed against a measured income and exp rate
   // Every open node ranked by value per zeny, with what blocks the best one.
   function talentPlan() {
     const p = party(); const lv = p.talentos || {}; const rc = roleCounts();
@@ -2097,9 +2100,13 @@
       list.push({ id: n.id, n, lv: L(n.id), v, z, e, score: v / z });
     }
     list.sort((a, b) => b.score - a.score);
-    const reserve = Math.max(cfg.zenyReserve, 2 * cashLine()) + (pendingCodex ? pendingCodex.price : 0);
+    const reserve = Math.max(cfg.zenyReserve, 2 * cashLine()) + rebirthHold() + (pendingCodex ? pendingCodex.price : 0);
+    // Pages III / IV (750k+ a level, damage only) wait until no worthwhile Codex exp tier is open.
+    const wait = cfg.features.codex && (pendingCodex ? 'a Codex exp tier comes first' : !codexJudged && 'Codex not checked yet');
+    const held = wait ? list.filter((n) => n.n.pg >= 2) : [];
+    if (held.length) list.splice(0, list.length, ...list.filter((n) => n.n.pg < 2));
     const best = list[0] || null;
-    let block = null;
+    let block = !best && held.length ? `pages III / IV wait: ${wait}` : null;
     if (best && p.zeny - best.z < reserve) block = `needs ${fmtN(best.z + reserve)} zeny in hand${pendingCodex ? ' (Codex tier first)' : ''}`;
     else if (best && essence() < best.e) block = `needs ${best.e} Monster Essence (have ${essence()})`;
     const levels = Object.values(lv).reduce((a, x) => a + x, 0);
@@ -2159,7 +2166,7 @@
   async function taskCodex() {
     if (anyModalOpen() || userBusy() || !due('codex', 600000)) return;
     const cp0 = await openCatalog(/^c[oó]dex/i, 'onEntregarEmpilhavel');
-    if (cp0 === false) { codexSnap = { locked: true, t: Date.now() }; return; }
+    if (cp0 === false) { codexSnap = { locked: true, t: Date.now() }; codexJudged = true; pendingCodex = null; return; }
     if (!cp0) { lastRun.codex = Date.now() - 540000; return; } // retry in a minute
     const cp = () => firstProps('onEntregarEmpilhavel') || cp0;
     const have = () => {
@@ -2191,8 +2198,9 @@
     };
     const handed = handIn(rooms);
     if (handed) log(`codex: handed in ${fmtN(handed)} materials`);
-    // 2. Pay the next tier where it pays off: materials mostly in the bag already (>=50%),
-    //    or the map we hunt now (its materials are then kept instead of sold). Best exp% per zeny first.
+    // 2. Pay exp tiers first: materials mostly in the bag already (>=50%), or the map we hunt now (its
+    //    materials are then kept instead of sold). Best exp% per zeny first (all bonuses are account-wide and
+    //    permanent; a paid tier counts once its materials are handed in).
     const p = party(); const h = have(); const cur = S().progress.roomId;
     const cands = [];
     let tiersDone = 0, expPct = 0;
@@ -2209,12 +2217,19 @@
       if (ready >= 0.5 || r.id === cur) cands.push({ room: r.id, u: t.u, price: t.price, bonus: t.bonus, ready, cost: t.price + mats, score: t.bonus / (t.price + mats) });
     }
     cands.sort((a, b) => b.score - a.score);
+    // Cut-off: worth it if hours to earn (price + materials) / zeny per h < hours to Lv 99 x bonus / (100 + exp bonus now).
+    const R = rates(), purse0 = cash();
+    const top = fieldMembers().filter((m) => m.level < MAX_BASE).sort((a, b) => b.level - a.level || b.exp - a.exp)[0];
+    const rate = top && (R.m[top.id] || {}).base;
+    const hours99 = !top ? 0 : rate > 0 ? expTo(baseTable(top), top.level, top.exp, MAX_BASE) / rate : null;
+    const gearExp = Object.keys(p.codexEntregas || {}).reduce((a, k) => a + (CODEX_BONUS[RARITIES.indexOf(k.split('#')[1]) + 1] || 0) / 10, 0);
+    codexJudged = purse0.net > 0 && hours99 !== null;
+    if (!codexJudged && R.span < 5 * 60000) lastRun.codex = Date.now() - 540000; // rates unknown after a reload: again in a minute
     pendingCodex = null; let opened = 0;
     for (const c of cands) {
-      if (opened >= 3) break; // up to 3 tiers per run
-      const ch = cash(); // tiers cost 120k-1.9M for 0.5-4% exp: only from a full purse, and never many hours of income
-      if (ch.mode !== 'rich' || ch.net === null || c.cost > cfg.codexMaxHours * ch.net) continue; // net is null for 5 min after a reload: wait
-      if (party().zeny - c.price < cfg.zenyReserve) { if (!pendingCodex) pendingCodex = c; continue; }
+      if (!codexJudged || c.cost / purse0.net >= hours99 * c.bonus / (100 + expPct + gearExp)) continue;
+      const ch = cash(); // only from a full purse, 3 tiers a run; the rest is saved for
+      if (opened >= 3 || ch.mode !== 'rich' || party().zeny - c.price < zenyKeep()) { if (!pendingCodex) pendingCodex = c; continue; }
       cp().onAbrirDegrau(c.room, c.u); await sleep(150);
       if ((party().codexDegrausPagos || {})[c.room + '#' + c.u]) {
         spent += c.price; opened++;
@@ -2237,7 +2252,7 @@
     // A paid tier pays off when half of it is ready: 1% damage for the class line plus its exp and loot.
     const kept = gearKept(), closed = gearCodex().filter((g) => !g.open).map((g) => ({ g, have: codexPicks([g], kept).filter((q) => !kept.has(q.e.instanceId)).length })).filter((q) => q.have >= q.g.need.length / 2).sort((a, b) => (1 + b.g.dmg) / b.g.price - (1 + a.g.dmg) / a.g.price)[0];
     const purse = cash();
-    if (closed && cp().onAbrirConjunto && purse.mode === 'rich' && purse.net !== null && closed.g.price <= cfg.codexMaxHours * purse.net && party().zeny - closed.g.price >= Math.max(cfg.zenyReserve, 2 * purse.line)) {
+    if (closed && !pendingCodex && cp().onAbrirConjunto && purse.mode === 'rich' && purse.net !== null && closed.g.price <= cfg.codexMaxHours * purse.net && party().zeny - closed.g.price >= Math.max(cfg.zenyReserve, 2 * purse.line) + rebirthHold()) {
       const { g } = closed, z0 = party().zeny; cp().onAbrirConjunto(g.id, g.r + 1, g.lv); await sleep(150);
       if (party().zeny < z0) { spent += g.price; log(`codex: opened the ${g.id.replace(':', ' ')} set, ${g.rarity} tier, for ${fmtN(g.price)} zeny`); giveGear(); }
     }
@@ -2921,7 +2936,7 @@
       if (F.jobs) {
         if (m.jobId === 'novice' && m.jobLevel >= 10) out.push({ eta: 0, text: pl ? `Start ${title(pl.first)} trial for ${esc(m.name)}` : `${esc(m.name)} can change job (not in plan: yours)` });
         else if (FIRST_JOBS.includes(m.jobId) && m.jobLevel >= 50) out.push({ eta: 0, text: pl ? `Start ${title(pl.second)} trial for ${esc(m.name)}` : `${esc(m.name)} can take a 2nd class (yours)` });
-        else if (isSecond(m.jobId) && !m.renascido && m.level >= 99 && m.jobLevel >= 50) out.push({ eta: 0, text: `Start rebirth trial for ${esc(m.name)} (you fight the MVP)` });
+        else if (isSecond(m.jobId) && !m.renascido && m.level >= 99 && m.jobLevel >= 50) out.push({ eta: 0, text: F.rebirth ? `Start rebirth trial for ${esc(m.name)} (you fight the MVP)` : `${esc(m.name)} can take the rebirth trial: switch on "rebirth" in Settings or start it yourself` });
       }
       if (F.builds && m.escolhaDeBuildPendente) out.push({ eta: 0, text: `Pick a build for ${esc(m.name)}` });
     }
@@ -3019,7 +3034,8 @@
   const FEATURE_HELP = {
     popups: 'Click through NPC dialogs, promotion scenes, tutorial tips',
     quests: 'Start/claim quests, turn in trials, dailies and requests; hunts where an open daily finishes fastest (dailies pay 100-260k zeny, 12 a week pay millions)',
-    jobs: 'Start class trials at Job 10 / 50 and rebirth at 99/50',
+    jobs: 'Start class trials at Job 10 / 50',
+    rebirth: 'Start the rebirth trial at Lv 99 / Job 50. Off until you switch it on: a rebirth cannot be undone',
     skills: 'Set each fighter\'s rotation for mobbing: big AoE first and only on 2-3+ monsters, cheap single-target filler last, priority mode; keep Fire Wall / Provoke / Kyrie / Magnificat... in support slots',
     builds: "Keep plan characters on the plan's build; the build sets stats, skills and rotation (free to Lv 20 and once after, then Lv × 3,000 z). Wizards get a custom build with a better skill order when the swap costs nothing extra; custom builds you made are never touched",
     equip: '"Equip best" on every character every 90 s',
@@ -3038,7 +3054,7 @@
     map: 'Choose and switch hunting maps',
     create: 'Create the plan\'s missing characters (one at a time, straight into the field)',
     leader: 'A character far behind leads (65% exp) on a map near its level',
-    mercenary: 'Hire the mercenary healer when the field has no Heal, after wipes, or when cheap',
+    mercenary: 'Hire the mercenary healer only while nobody in the field has Heal',
     talents: 'Buy talent levels: best value per zeny for your roles',
     codex: 'Turn in Codex materials and spare gear; open paid tiers',
     bestiary: 'Collect Bestiary milestones as they are reached; make short trips to maps where a zeny milestone (level x 5,000 per species) is close',
@@ -3172,6 +3188,7 @@
     let h = '<h4>Cash</h4>';
     h += rowT('mode', `<b class="${c.mode === 'low' ? 'n-warn' : ''}">${c.mode}</b> · ${fmtN(c.z)} z · ${c.net === null ? 'income: measuring (5 min)' : `net ${fmtN(c.net)}/h = income ${fmtN(R.gain)} − potions and other costs ${fmtN(R.cost)}`}`);
     h += rowT('rule', c.mode === 'low' ? `loot maps and cheap potions until ${fmtN(2 * c.line)} z` : `short below ${fmtN(c.line)} z · rich from ${fmtN(Math.max(4 * c.line, 3 * cfg.zenyReserve))} z`);
+    if (rebirthHold()) h += rowT('rebirth', `${fmtN(rebirthHold())} z kept back for rebirth fees`);
     h += rowT('SP potions', (mem.spThrift || {}).on ? 'fighters do not buy them (too dear for the income)' : 'as set in the game');
     h += rowT('materials', inv ? 'sold as they drop; open Codex tiers and quests keep theirs' : 'kept in the bag (sell on drop is off)');
     const rp = refinePlan(c.mode), rn = rp[0];
@@ -3185,7 +3202,7 @@
     h += '<h4>Mercenary healer</h4>';
     h += rowT('time', mc.left > 0 ? `<b>${fmtDur(mc.left * 1000)}</b> hunting time left` : 'not hired');
     h += rowT('cost', `${fmtN(mc.perH)} z/hour${R.zeny > 0 ? ` · ${Math.round(mc.perH / R.zeny * 100)}% of income` : ''}`);
-    h += rowT('rule', mc.reason ? `wanted: ${esc(mc.reason)}${mc.block ? ` · <span class="n-warn">${esc(mc.block)}</span>` : mc.left >= 3600 ? ' · topped up below 1 h' : ''}` : (cfg.features.mercenary ? 'not needed: field has a healer, no recent wipes, and she is not cheap enough' : 'feature off'));
+    h += rowT('rule', mc.reason ? `wanted: ${esc(mc.reason)}${mc.block ? ` · <span class="n-warn">${esc(mc.block)}</span>` : mc.left >= 3600 ? ' · topped up below 1 h' : ''}` : (cfg.features.mercenary ? 'not needed: the field has a healer' : 'feature off'));
     h += '<div class="n-dim">Heals ~6.3 × top level HP every 4 s, buffs Blessing / Increase AGI if nobody has them. No party slot. A Priest out-heals her several times over.</div>';
     // Talents
     const tp = talentPlan(); const rc = tp.rc;
@@ -3193,7 +3210,7 @@
     if (mem.talentsLocked > now) h += rowT('', '<span class="n-dim">locked in game (opens at party Lv 30, or by NPC request); checked every 10 min</span>');
     h += rowT('owned', `${tp.levels} levels · essence ${fmtN(essence())} · pages open: ${tp.pageOpen.map((o, i) => o ? ['I', 'II', 'III', 'IV'][i] : null).filter(Boolean).join(', ')}`);
     h += rowT('roles', `Physical ${rc.fisico} · Caster ${rc.conjurador} · Support ${rc.suporte} · Tank ${rc.tank} <span class="n-dim">(field + plan characters still missing)</span>`);
-    h += rowT('next', tp.best ? `<b>${TAL_LABEL[tp.best.n.ty]}</b> page ${tp.best.n.pg + 1} (${tp.best.lv}/${tp.best.n.max}) · ${fmtN(tp.best.z)} z + ${tp.best.e} essence${tp.block ? ` · <span class="n-warn">${esc(tp.block)}</span>` : ''}` : 'everything open is maxed');
+    h += rowT('next', tp.best ? `<b>${TAL_LABEL[tp.best.n.ty]}</b> page ${tp.best.n.pg + 1} (${tp.best.lv}/${tp.best.n.max}) · ${fmtN(tp.best.z)} z + ${tp.best.e} essence${tp.block ? ` · <span class="n-warn">${esc(tp.block)}</span>` : ''}` : tp.block || 'everything open is maxed');
     h += '<table><tr><th>Buy order</th><th>Lv</th><th>Value</th><th>Cost</th></tr>' + tp.list.slice(0, 6).map((x) => `<tr><td>${TAL_LABEL[x.n.ty]} <span class="n-dim">p${x.n.pg + 1} ${x.n.id.split('_').slice(1).join('_')}</span></td><td>${x.lv}/${x.n.max}</td><td>${x.v.toFixed(2)}</td><td>${fmtN(x.z)}</td></tr>`).join('') + '</table>';
     h += '<div class="n-dim">Value ≈ % party power per level for your roles (stars +0.5% per role member). A first level also counts half of what it unlocks.</div>';
     // Codex
@@ -3206,7 +3223,7 @@
       h += rowT('next', nx ? `${esc(roomName(nx.room))} tier ${nx.u}: ${fmtN(nx.price)} z for +${nx.bonus}% exp · ${Math.round(nx.ready * 100)}% of materials in bag${codexSnap.pending ? ' · <span class="n-warn">saving zeny (talents wait)</span>' : ''}` : 'no tier ready to open (needs half its materials in the bag, or the current map)');
       h += rowT('checked', fmtDur(now - codexSnap.t) + ' ago · next ' + fmtDur(nextRun('codex')));
     }
-    h += '<div class="n-dim">Tiers give +0.5/0.5/1/1/4% exp each (7% per map, account-wide). Open tiers get their materials first; the surplus is sold. Paid tiers (2+) are only opened when cash is "rich" and the price is within the income limit in Settings.</div>';
+    h += '<div class="n-dim">Tiers give +0.5/0.5/1/1/4% exp each (7% per map, account-wide). Open tiers get their materials first; the surplus is sold. Paid tiers (2+) are opened when cash is "rich" and earning their price takes less time than they save on the way to Lv 99; talents III / IV wait for them.</div>';
     return h;
   }
 
@@ -3227,14 +3244,13 @@
         ${num('fullSetPieces', 'Set slots that count as "geared" (of 10)', 1, 10)}
         ${num('cashLine', 'Zeny is short below: highest level² × this', 0, 1000)}
         ${num('potionMaxShare', 'Potions: at most this share of income (0-1)', 0, 5)}
-        ${num('codexMaxHours', 'Paid Codex tier: at most this many hours of income', 0, 100)}
+        ${num('codexMaxHours', 'Paid gear Codex set: at most this many hours of income', 0, 100)}
         ${num('gearKills', 'Stop hunting a set after this many kills (0 = never)', 0, 1000000)}
         ${num('catchUpGap', 'Level gap that starts 65% catch-up', 3, 99)}
         ${num('rateWindowMin', 'Minutes used to measure rates', 2, 90)}
       </div>
       <h4>Spending</h4><div class="n-set">
         <label for="nva-zenyReserve">Zeny never spent (reserve)</label><input id="nva-zenyReserve" type="number" data-n="zenyReserve" min="0" step="10000" value="${cfg.zenyReserve}" style="width:90px">
-        <label for="nva-mercMaxShare">Mercenary "just in case" if she costs under (share of income)</label><input id="nva-mercMaxShare" type="number" data-n="mercMaxShare" min="0" max="1" step="0.05" value="${cfg.mercMaxShare}">
       </div>
       <h4>Features</h4><div class="n-feat">${Object.keys(cfg.features).map((k) => `<input type="checkbox" id="nva-f-${k}" data-f="${k}" ${cfg.features[k] ? 'checked' : ''}><label for="nva-f-${k}"><b>${k}</b> <span class="n-dim">${FEATURE_HELP[k] || ''}</span></label>`).join('')}</div>
       <h4>Tools</h4><div style="display:flex;flex-wrap:wrap;gap:4px">

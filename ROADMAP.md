@@ -25,9 +25,9 @@ Goal: Lv 99, full gear, then rebirth, as fast as possible; then alts to fill the
 - [ ] F3 Lv 80+ MVP for the rebirth trial: Lady Tanee was not won on L2 (gate Lv 77), two wipes at 200k zeny each
 - [x] F6 Wizard rotation always keeps one single-target spell; same spells on both, order makes no difference (v1.18.3, note F6)
 - [x] F7 Enchants: bought again; one fixed-cast slot per Wizard = +15% exp on L2 (v1.18.3, note F7-F8)
-- [ ] F19 Spend spare zeny on exp first: paid Codex exp tiers before talents III and IV (was F4), with a rebirth reserve near Lv 99
+- [x] F19 Spare zeny: paid Codex exp tiers before talents III and IV (was F4), rebirth fees kept from Lv 97, rebirth trial behind its own switch (v1.18.4, note F19-F5)
 - [x] F8 Claim attendance every day (v1.18.3)
-- [ ] F5 Mercenary only when nobody heals
+- [x] F5 Mercenary only when nobody heals: a tie on L2 (v1.18.4, note F19-F5)
 
 ## Phase 2: Hunting mode that re-tests itself
 - [ ] Re-check the other modes on a timer per map (about 4 min per 2 h; less for one far behind). Windows of the same mode differ by 11%: add up many windows, call gaps within the noise a tie

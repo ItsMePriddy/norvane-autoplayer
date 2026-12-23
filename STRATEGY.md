@@ -184,8 +184,7 @@ What the script does: Wizards get the custom build "NVA Wizard" (stats of `wizar
 
 Script policy (feature `mercenary`):
 1. **No healer in the field** (nobody has Heal): keep her hired. This covers the time while a new Acolyte levels.
-2. **A wipe in the last 30 min**: hire.
-3. **Otherwise** hire only when she costs under 10% of your net zeny per hour (cheap insurance).
+2. **Otherwise never**: beside a Priest she changed neither exp/h nor deaths on L2 (3 + 3 runs of 3 min, a tie) and costs about 3% of income.
 It buys the largest block (8/3/1 h) that keeps the zeny reserve, and tops up when under 1 h is left.
 
 ## Creating and leveling the missing characters
@@ -220,7 +219,7 @@ Buy order the script uses: value per zeny, where value = what the node does for 
 
 Script (features `codex`, `talents`, `sell`):
 1. Every 10 min: open Codex → "turn in on all hunts" → equipment tab → "turn in to all sets". These are the game's own buttons.
-2. Open paid tiers only when cash is **rich** and the price is under 2 hours of net income (setting): for the current map, or when ≥ 50% of the materials are in your bag. Ranked by exp% per zeny together with talent levels.
+2. Open paid tiers only when cash is **rich**, for the current map or when ≥ 50% of the materials are in your bag, and only if earning the price (plus the materials' sale value) takes less time than the bonus saves: cost / zeny per h < hours to Lv 99 × bonus / (100 + exp bonus now). Talents III / IV wait until no such tier is open. From Lv 97, 1,285,000 zeny per character stays in hand for rebirth. Ranked by exp% per zeny together with talent levels.
 3. Gear duplicates are sold by the game's own sell table (it keeps Codex-requested pieces).
 4. A zeny reserve (setting) is never spent.
 
@@ -232,7 +231,7 @@ Alternatives: swap slot 5 to **Merchant → Blacksmith** if you want more drops 
 
 | Mode | When | What changes |
 |---|---|---|
-| low | zeny < line, or falling below it within 3 h at the measured rate. Ends at 2 × line. | Best-paying map, cheapest potions, no paid Codex tiers, no "just in case" mercenary; refining waits for 2 × line. |
+| low | zeny < line, or falling below it within 3 h at the measured rate. Ends at 2 × line. | Best-paying map, cheapest potions, no paid Codex tiers; refining waits for 2 × line. |
 | ok | in between | Exp/gear maps, cheaper potions, refining. |
 | rich | zeny ≥ 4 × line and ≥ 3 × reserve, not losing zeny | Automatic potions, paid Codex tiers, armor to the safe limit. |
 
