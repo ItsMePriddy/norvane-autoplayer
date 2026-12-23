@@ -43,7 +43,7 @@ Goal: Lv 99, full gear, then rebirth, as fast as possible; then alts to fill the
 - [x] Panel: result, age, reason and next test per map and mode
 - [x] The best measured mode leads from the first windows on; a zeny dip that refills within 20 min no longer leaves the best map (v1.20.0, both seen on L1)
 - [x] 2b: the map is chosen by measured exp/h; zeny trips only where 90% of the best exp holds (v1.20.0, notes P2-modes, P2b-map-exp)
-- [ ] See one timed re-test on L1 (so far only in the suite; re-tests after a setup change were seen live many times)
+- [x] See one timed re-test on L1: 12-23 13:46 on Forgotten Temple, 2 h of hunting after the last one: Together 1.35M exp/h against Spread 1.71M (v1.25.1)
 
 ## Phase 3: Tower and relics (before Lv 70)
 - [x] Decode entry, charges, support role, leaf, coins, first relics (A5)
