@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.18.5
+// @version      1.19.0
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.18.5';
+  const VERSION = '1.19.0';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -1753,7 +1753,7 @@
     w.onColetar(); await sleep(400);
     const left = bestiaryDue().reduce((a, x) => a + x.n, 0), z = Math.max(0, party().zeny - z0), b1 = bag();
     if (left < n) {
-      spent -= z; soldOff += z; // a one-off, not income
+      spent -= z; // a one-off, not income (the game's own income counter leaves it out too)
       const got = Object.keys(b1).filter((id) => b1[id] > (b0[id] || 0)).map((id) => `${b1[id] - (b0[id] || 0)} ${(data().items[id] || {}).name || id}`);
       log(`bestiary: collected ${n - left} milestone${n - left > 1 ? 's' : ''}: ${[z ? fmtN(z) + ' zeny' : '', ...got.slice(0, 5)].filter(Boolean).join(', ') || 'done'}${got.length > 5 ? ', ...' : ''}`);
     } else { mem.bestNo = Date.now() + 3600e3; saveMem(); log('bestiary: nothing was collected; next try in 1 h'); }
