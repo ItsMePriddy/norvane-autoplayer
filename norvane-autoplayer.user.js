@@ -785,6 +785,43 @@
     }
   }
 
+  // Boss rooms can have settings of their own. Hunting keeps area spells for 2-3 monsters, so a lone boss never sees them;
+  // the boss copy is the hunting set-up without minimum targets (L2: Maya 49 s instead of 80-179, Golden Thief Bug 127 s and
+  // 1 death instead of 169 s and 7). Copied afresh before a fight when the hunting set-up has changed since.
+  const bossKey = (o) => JSON.stringify([((o.loadout || {}).rotation || []).map((r) => [r.skillId, r.enabled !== false, r.element || '']), (o.loadout || {}).supportSlots || [], (o.loadout || {}).disabledSkillIds || [], o.autoPotion || {}, o.rest || {}]);
+  const waits = (o) => ((o.loadout || {}).rotation || []).some((r) => r.skillId && ((r.minTargets || 1) > 1 || r.skipIfBasicKills));
+  function bossProfileDiff(m) {
+    const q = m.perfilChefe, mine = (mem.bossProf || {})[m.id];
+    if (q && !mine) return false; // made by the player
+    return q ? waits(q) || bossKey(q) !== bossKey(m) : waits(m);
+  }
+  async function bossProfiles(ms) {
+    const prev = party().activeId; let n = 0;
+    for (const m0 of ms) {
+      const now = () => party().members.find((x) => x.id === m0.id) || m0; if (!bossProfileDiff(now())) continue;
+      if (!n) await closeModals();
+      const gb = $('[data-guia=botao-grupo]'); click(gb && (gb.querySelector('button') || gb));
+      const pw = await waitFor(() => anyModalOpen() && firstProps('onOpenRotacao'), 2500);
+      if (pw) { await sleep(150); firstProps('onOpenRotacao').onOpenRotacao(m0.id); }
+      const W = () => firstProps('onPerfilChefeChange', (p) => p.character && p.character.id === m0.id);
+      if (!pw || !(await waitFor(W, 2500))) { log('boss: combat window did not open for the boss settings'); break; }
+      W().onAbaChange('chefe'); await waitFor(() => W() && W().aba === 'chefe', 1500);
+      if (W() && W().aba === 'chefe') {
+        if (now().perfilChefe) { W().onPerfilChefeChange(false); await sleep(150); }
+        W().onPerfilChefeChange(true); await sleep(200);
+        if (now().perfilChefe) {
+          mem.bossProf = mem.bossProf || {}; mem.bossProf[m0.id] = 1; saveMem();
+          const st = slotsOf({ ...now(), loadout: now().perfilChefe.loadout });
+          for (let i = 0; i < st.length; i++) if (st[i].skillId && ((st[i].minTargets || 1) > 1 || st[i].skipIfBasicKills)) { W().onPatch(i, { minTargets: undefined, skipIfBasicKills: undefined }); await sleep(120); }
+        }
+        W().onAbaChange('cacada'); await waitFor(() => W() && W().aba === 'cacada', 1500);
+      }
+      log(`boss: ${m0.name} (${m0.jobId}) ${bossProfileDiff(now()) ? 'boss settings refused' : 'uses area skills on a lone boss too'}`); n++;
+      await closeModals();
+    }
+    if (n) { await closeModals(); if (prev) await selectMember(prev); }
+  }
+
   // 4. Jobs: Job 10 novice -> first job trial; Job 50 first class -> second class trial; 99/50 -> rebirth trial.
   async function taskJobs() {
     if (anyModalOpen() || userBusy() || $('.npc-fundo') || Date.now() - lastTurnIn < 15000) return;
@@ -1951,7 +1988,10 @@
     const why = now - x.t > 48 * 3600e3 ? 'not hunted for 2 days' : setupDiff(x.fp, fp);
     // Gear often changes in steps: after one new test, the next waits 30 min (another party does not).
     if (why && (why === 'party' || now - x.fpT >= 30 * 60000 || now - x.t > 48 * 3600e3)) {
-      for (const a of Object.values(x.m)) Object.assign(a, { n: 0, last: 0, old: true, bad: false, at: x.h });
+      // A new skill or piece rarely lifts a mode that was a fifth behind: such a one waits for its timer (2 h of hunting)
+      // instead of costing a window after every change. Another party, puller or healer starts from zero.
+      const small = !/^(party|puller|healer|not hunted)/.test(why), { K, s } = modeScores(x), lead = Math.max(0, ...Object.values(s));
+      for (const [k, a] of Object.entries(x.m)) Object.assign(a, { skip: small && (a.n ? s[k] < lead - 0.2 * K : !!a.skip), n: 0, last: 0, old: true, bad: false, at: x.h });
       Object.assign(x, { t: now, fp, fpT: now, done: false, why: `new setup (${why})` }); saveMem();
       log(`mode: ${why} changed: testing ${roomName(room)} again`);
     }
@@ -1975,9 +2015,9 @@
   function nextTest(x) {
     const arms = openArms(x), { K, s } = modeScores(x), top = Math.max(...arms.filter((a) => armN(x, a)).map((a) => s[a]));
     const far = (a) => armN(x, a) > 0 && s[a] < top - 0.25 * K;
-    const first = arms.filter((a) => a !== 'puxar2' && armN(x, a) < MODE_INIT && !far(a)).sort((a, b) => armN(x, a) - armN(x, b) || (b === x.pick) - (a === x.pick));
+    const first = arms.filter((a) => a !== 'puxar2' && armN(x, a) < MODE_INIT && !far(a) && !(armN(x, a) === 0 && (x.m[a] || {}).skip)).sort((a, b) => armN(x, a) - armN(x, b) || (b === x.pick) - (a === x.pick));
     if (first.length) return { arm: first[0], in: 0, first: true };
-    if (arms.includes('puxar2') && !armN(x, 'puxar2') && arms.includes('puxar') && !far('puxar')) return { arm: 'puxar2', in: 0, first: true };
+    if (arms.includes('puxar2') && !armN(x, 'puxar2') && arms.includes('puxar') && !far('puxar') && !(x.m.puxar || {}).skip) return { arm: 'puxar2', in: 0, first: true };
     let next = null;
     for (const a of arms) {
       if (a === x.pick || a === 'puxar2') continue;
@@ -2896,6 +2936,7 @@
     for (const [id, q] of Object.entries(h.mvpRooms)) { const m = h.monstros[q.mvpMonsterId]; if (m && !q.soDaTorre) bossRooms[id] = { name: m.name || id, level: m.level || 1, hp: m.hp, atk: m.atk, matk: m.matk, mvp: !!m.isMvp }; }
     const b = bossPlan();
     if (b.collect.length) { b.collect.splice(5); /* the queue holds 5 */ h.onCacar(b.collect, false); log(`boss: collecting ${b.collect.map((id) => bossRooms[id].name).join(', ')} while hunting`); }
+    else if (b.fight && !busy() && cfg.features.skills && fieldMembers().some(bossProfileDiff) && due('bossProf', 600000)) { await bossProfiles(fieldMembers()); delete lastRun.bosses; return; } // then the fight
     else if (b.fight && !busy()) { const p0room = S().progress.roomId; mem.bossFight = { id: b.fight.id, t: Date.now(), from: p0room }; if (b.fight.risky) mem.bossTryAt = Date.now(); saveMem(); h.onCacar([b.fight.id], false); log(`boss: fighting ${bossRooms[b.fight.id].name} (about ${b.fight.secs} s${b.fight.risky ? ', a harder one: one try' : ''})`); }
     await sleep(300);
     if (anyModalOpen() && !inBossRoom()) await closeModals();
