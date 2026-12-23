@@ -22,7 +22,7 @@ Goal: Lv 99, full gear, then rebirth, as fast as possible; then alts to fill the
 ## Phase 1b: Stop the leaks (small releases, one topic each)
 - [x] F1 Keep a full 10-piece set together, unless it costs a damage dealer the better weapon tier (v1.18.1, L1, note F1)
 - [x] F2 + F17 Boss rule from 11 real fights: safe ones first, harder ones one try an hour, retry at +3 levels, leave after 10 min (v1.18.2, note F2)
-- [ ] F3 Lv 80+ MVP for the rebirth trial: Lady Tanee was not won on L2 (gate Lv 77), two wipes at 200k zeny each
+- [>] F3 (moved to Phase 7) Lv 80+ MVP for the rebirth trial: Dark Lord first (Lv 96, opens at top Lv 93, attack 1,196 against 4,000-7,800 for most others, 11.1M HP); Lady Tanee was not won on L2 (gate Lv 77), two wipes at 200k zeny each
 - [x] F6 Wizard rotation always keeps one single-target spell; same spells on both, order makes no difference (v1.18.3, note F6)
 - [x] F7 Enchants: bought again; one fixed-cast slot per Wizard = +15% exp on L2 (v1.18.3, note F7-F8)
 - [x] F19 Spare zeny: paid Codex exp tiers before talents III and IV (was F4), rebirth fees kept from Lv 97, rebirth trial behind its own switch (v1.18.4, note F19-F5)
