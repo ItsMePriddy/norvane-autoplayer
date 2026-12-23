@@ -53,7 +53,7 @@ Stops driving the UI for 20 s whenever you click or type, so you can play alongs
 * **Set pieces get rare from Lv 30 maps up:** the drop factor falls from 0.2 (maps up to Lv 15) to 0.04 (Lv 30+). With 3 class lines in the field, one specific armor piece is about 1 in 9,000 kills of set-dropping monsters on a Lv 40-59 map.
   Lines: guardian = Swordsman/Knight/Crusader · arcane = Mage/Wizard/Sage · devout = Acolyte/Priest/Monk · ranger = Archer/Hunter/Bard/Dancer · merchant = Merchant/Blacksmith/Alchemist · shade = Thief/Assassin/Rogue.
 * **Power ≈ gear tier.** Map recommended power = 100 × (tier+1) + 30: Jellopy 130, Field 230, Hollow 330, Ember 430, Shadow 530, Ruin 630, Storm 730, Zenith 830. Rarity +10, each affix +10, each refine +6 per piece.
-* **Exp:** each kill gives `base × (1 + 5% × (members−1))`, split evenly (or 65% to the leader). Full exp while monsters are 0–10 levels above you; beyond +10 it drops 5%/level (floor 25%).
+* **Exp:** each kill gives `base × (1 + 5% × (members−1))`, split evenly (or 65% to the leader). Full exp while monsters are 0–10 levels above you; further up it drops: see "Exp and level gap".
 * Maps unlock when anyone in the party reaches the map's level.
 
 Script logic: eligible = unlocked, ≤ party avg level + 3, and gear not more than one tier behind.
@@ -75,7 +75,19 @@ Script logic: eligible = unlocked, ≤ party avg level + 3, and gear not more th
 
 Map lines of the v1.4 party: guardian (Crusader), devout (Priest), ranger (Hunters), arcane (Wizard), merchant (Blacksmith).
 
-## The long-term party (v1.12 plan: run through the game's own engine)
+## Exp and level gap (decoded from 1.0.15, matches the 1.0.9 patch table)
+
+The gap is **monster level minus that character's own level**.
+
+| Monster above the character | 10 | 15 | 20 | 25 | 30+ |
+|---|---|---|---|---|---|
+| Normal | 100% | 80% | 60% | 35% | 15% |
+| Bridged: field levels link up to the top one in steps of 10 or less | 100% | 75% | 50% | 25% | 25% |
+
+* Character above the monster: 10 levels 95%, 15 = 90%, 20 = 85%, 25 = 60%, 30 = 35%, 35+ = 10%.
+* Share per kill with 6 hunters: 21% each when even; in leader mode 81% for the leader and 9% for each other. The bench gets nothing.
+
+## The long-term party (v1.12 plan)
 
 **Plan order = join order = field priority**: with N field slots, slots 1..N hunt.
 
@@ -88,31 +100,12 @@ Map lines of the v1.4 party: guardian (Crusader), devout (Priest), ranger (Hunte
 | 5 | 38 | **Mage → Wizard → High Wizard** (same) | Area damage. |
 | 6 | 48 | **Swordsman → Knight → Lord Knight** (`swordsman_agi` → `knight_b` → `lord_knight`) | Damage: Bowling Bash. |
 
-**How it was measured (v1.12, game 1.0.13):** parties run through the game's own engine offline, Spread mode, SP potions on. Check against the live game: Huge Amering 103 s (live 122 s), Mastering 175 s (live 240–250 s, fought without SP potions). Runs vary by about 10%, so smaller gaps mean nothing. The rebirth jobs (Lv 99) are **not** measured yet.
-
-Second jobs, Lv 62, Ember sets, kills/h (mean of 4 runs):
-
-| Party (always Crusader + Priest) | Steel (wind) | Ghoul (undead) | Mjolnir (earth/poison) |
-|---|---|---|---|
-| 2 Hunters (`hunter_alt`), Wizard, Blacksmith = old plan | 5,052 | 7,788 | 6,864 |
-| 2 Hunters (`hunter_b`), Wizard, Blacksmith | 6,924 | 8,274 | 8,202 |
-| 2 Hunters (`hunter_b`), Wizard, Knight | 7,842 | 9,516 | 7,440 |
-| **Hunter, 2 Wizards, Knight = new plan** | 6,636 | 9,900 | 10,596 |
-| Hunter, 2 Wizards, Assassin (Katar) | 5,364 | 8,904 | 8,502 |
-| Hunter, Wizard, Knight, Assassin (Katar) | 7,404 | 9,756 | 8,460 |
-
-* **No Priest = potions for 4–11M z/h** at Lv 62. The healer stays, even though it adds little damage.
-* **Bosses (MVPs at Lv 62):** the new plan is a little better than the old one. A Katar Assassin beats Orc Hero, Orc Lord and Eddga in 3–7 min, where both plans often need more than 8. It farms slower, so it is an extra for later, not a seat.
-* **Tower (Lv 70+, teams of 3):** floors 5–25 fall in 4–104 s with every team tried. Early floors do not decide the party.
-* **First jobs (Lv 37–49, Marin Glacier):** swapping one seat changes 0–15%. What matters now is SP potions (+75%) and Spread (+30%).
-
-**Levelling a low character is cheap.** While it leads (65% of the exp) on a map near its level, the ×4 low-level multiplier makes the whole party earn more exp than on its own map (444k/h against 216k/h). Estimates: Mage 24 → 38 about 1 h, Swordsman 4 → 38 about 1.5 h.
+**Status: `unverified`.** This order came out of offline simulations, and those disagreed with the live game. The old tables are in `docs/archive/simulations.md`. Phase 5 of ROADMAP.md tests the party in the real game.
 
 **Rules behind the order:**
 * **Field slots open by themselves** when the party's highest level reaches 12 / 20 / 28 / 38 / 48 (decoded). The roster holds 3 per slot, and a benched character gets no exp.
 * **Each member's exp = kills × (1 + 5% per extra hunter) ÷ hunters.** A member who adds few kills slows everyone.
 * **Until Lv 28 the mercenary is the healer** (5–14k zeny/h at these levels). The script keeps her hired whenever nobody has Heal.
-* **Third member at Lv 25:** Mage 3,530 kills/h, Archer 2,420. **Fifth at Lv 36:** Mage 5,060, Archer 4,080. With SP potions the third member is a tie.
 
 Existing saves: characters are matched to slots by class, highest level first. The second Archer and the Merchant go to the bench when the new plan's characters take their seats. Nobody is deleted.
 
@@ -163,15 +156,7 @@ The game has two custom build slots per character: stats and skills in order, fo
 * The "How X will grow" window after a class change is free and keeps the free swap. It has no close button. The script answers it (v1.16.1): it saves "NVA Wizard" first, then picks it there; other plan characters get the plan's preset. Outside the plan the choice is yours; after a minute without input the script keeps the build the game gave.
 * It loses what the game ties to a preset's id: the full-support behaviour (`acolyte_suporte`, `priest_b`) and the weapon type "equip best" picks (sword classes). A copy of a preset otherwise plays the same.
 
-Skill orders run through the engine (game 1.0.15, plan party, Spread):
-
-| Class | Orders tried | Result |
-|---|---|---|
-| Mage, Archer (Lv 22, 30, 40) | 3 each | nothing better than the preset; two Archer orders worse at Lv 22 |
-| Hunter (falcon first), Crusader (Auto Guard) (Lv 55, 63, 72) | 2 and 1 | within noise |
-| **Wizard, Lv 72** | Storm Gust > Heaven's Drive > Lord of Vermilion > Meteor 10 | **+9% kills/h, +10% net zeny** (20 runs each); no difference at Lv 55-63 (5 runs) or finished at Lv 82 / Job 50 (24 runs) |
-
-5 runs per case are not enough: a build identical to the preset once scored +20%. Use 20.
+**Status: `unverified`.** The orders were compared offline (`docs/archive/simulations.md`); Phase 4 tests them in the real game.
 
 What the script does: Wizards get the custom build "NVA Wizard" (stats of `wizard_b`) instead of `wizard_b`, in an empty slot. After a promotion it takes the place of the usual free swap. A Wizard already on `wizard_b` switches only when that is free: the gain is limited to the climb around Lv 72. Everyone else stays on presets. Custom builds you made are never changed, replaced or overwritten.
 
@@ -179,7 +164,7 @@ What the script does: Wizards get the custom build "NVA Wizard" (stats of `wizar
 
 * Any costume in a slot (head, eyes, mouth, back) carries one enchant. Plain ones cost highest level² x 10 zeny (44k at Lv 66), once for the whole account. The back slot has no plain ones: 12 MVP coins.
 * A roll costs highest level² x 30 zeny (131k at Lv 66) and shows 3 of 10 types. The first roll of the account is free.
-* Only shorter **fixed cast** (0.1-0.5 s) on Wizards helped: about +20% kills/h with three slots, +23% with four at the maximum. Magic attack, cast %, attack speed and ignored defense stayed within noise.
+* The script rolls for shorter **fixed cast** (0.1-0.5 s) on Wizards. `unverified`: chosen from offline simulations (`docs/archive/simulations.md`).
 * Order: one slot on every Wizard, then the second, then the third. The first may use normal savings; the rest wait until zeny is plentiful.
 * Coins: raise a weak enchant (12), a back costume per Wizard (12), the other enchants (12), and only then the weapon affix (6).
 * Costumes and enchants you chose yourself are never replaced. The switch is "enchant" in Settings.
@@ -208,7 +193,7 @@ It buys the largest block (8/3/1 h) that keeps the zeny reserve, and tops up whe
 * Creating a character is free. Roster size = 3 × field slots (max 18). Field slots open at party Lv 12 / 20 / 28 / 38 / 48: on their own and free on new saves; older saves buy them once unlocked.
 * Characters on the bench get **no exp**. So plan characters always take the seats first (see the long-term party above), and new characters are only created when they can hunt.
 * **How exp is shared** (decoded): every hunter gets the full monster exp × (1 + 5% per extra hunter) in even split. In leader mode the leader gets 65% × hunters, the rest share 35%. A low character also gets a big level multiplier (×4 at Lv 1, ×1.5 at Lv 15, ×0.68 at Lv 30, ×0.3 at Lv 90).
-* A character far below the map is "carried": its exp drops to 80% at 15 levels under the monsters, 35% at 25, 15% from 30 on. On a map within 10 levels of it, it gets 100%.
+* A character far below the map is "carried": see the table under "Exp and level gap". On a map within 10 levels of it, it gets 100%.
 * Monster base exp grows slowly with level (Poring 150, Lv 37 monsters ~280). So for a Lv 1 newcomer, a map near its level is worth **~3–4× more exp** than the main party's map, even though the main party earns little meanwhile.
 
 Script catch-up (features `leader` + `map`): when a field character is 15+ levels below the top, it becomes leader (65%) and the party hunts the map that gives *that character* the most exp (map level ≈ its level + 10, using real monster exp once the Codex has been opened). When the gap drops under 15, normal map choice resumes; even split returns under 5.
@@ -276,7 +261,7 @@ Line = (highest level)² × 25 (setting): 10k at Lv 20, 40k at Lv 40, 90k at Lv 
 
 ## Things the script leaves to you
 
-* **MVPs, mini-bosses, the Queue, the Tower.** The rebirth trial needs an MVP level 80+ kill; the Tower needs 3 chars at 50+. Run these yourself (the script won't interrupt them).
+* **MVPs, mini-bosses, the Queue, the Tower.** The rebirth trial needs an MVP level 80+ kill; the Tower needs 3 characters at Lv 70+ (the in-game Guide says 50; the code says 70). Run these yourself (the script won't interrupt them).
 * **Buying hunt slots** (100k / 600k / 2.5M / 5M / 8M zeny for slots 2–6, after the matching NPC request).
 * Talent Mastery page, cooking, homunculus.
 * Offline map: pick an EXP map in Hunt › Offline (offline gives 90% exp/zeny, no cards/coins).

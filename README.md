@@ -20,6 +20,7 @@ Settings → bottom line shows which version was loaded and from where. In the b
 |---|---|
 | `norvane-loader.user.js` | Tiny loader to install in Violentmonkey. Rarely changes. |
 | `norvane-autoplayer.user.js` | The autoplayer itself. Edit this; push; reload the game. |
+| `AGENTS.md`, `ROADMAP.md`, `MECHANICS.md` | Working rules, checklist, list of every game mechanic. |
 | `STRATEGY.md` | Decoded game mechanics, recommended party, panel guide. |
 
 Alternative: install `norvane-autoplayer.user.js` directly. Violentmonkey then updates it from this repo on its own schedule (about once a day, or Violentmonkey → "Check for updates"), and only when `@version` goes up.

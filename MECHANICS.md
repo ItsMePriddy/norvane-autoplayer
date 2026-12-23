@@ -117,6 +117,18 @@ Window plumbing: `onAba` `onAbrir` `onAbrirBicho` `onAbrirCampeao` `onAbrirFila`
 `onReadyBeingFired` `onShaderError` `onScroll` `onSelecionar` `onSlot` `onSoltarSlot` `onSubmit` `onTirar` `onToggle` `onTrocarAba` `onVista` `onVitoria`
 `onZerar`
 
+## Runtime data in the save (nothing to decide)
+
+`abriu` `activeBuffs` `ajustesAplicados` `allocatedStatPoints` `armaEsquerdaVisual` `armaVisual` `auraEscolhida` `awaitingRoomSelection` `bossSpawned` `caixasAbertas` `cidade` `combo` `comidasComidas` `conquistasFeitas` `corridas` `costumesTravados` `criticoExtraAte` `currentHp` `currentSp` `encantosDaArma` `energyCoatUntil` `esferas` `esperasZeradas` `fimMs` `galhoDaVez` `galhos` `gastos` `homunculoEscolhido` `homunculos` `imageSmoothingEnabled` `imageSmoothingQuality` `inheritedSkillPoints` `inicioMs` `isBoss` `jaTeveVocacao` `killCount` `ladderPrivado` `lastTickTimestamp` `linhagemDoRenascido` `loopEnabled` `mensagensResgatadas` `missaoAtual` `missoesIniciadas` `missoesResgatadas` `missoesVistas` `monsterAttackReadyAt` `naCidade` `noMapa` `numero` `offlineTime` `onerror` `onmessage` `ordemNaTela` `osiris` `pagos` `paraORanking` `pedidos` `peloGalho` `pendingRespawns` `pneumaAte` `presenca` `protegidoPor` `proxima` `quedas` `recompensasUnicas` `recorde` `roomStats` `sala` `salaAntesDoChefe` `search` `sementeDaConta` `semRecompensa` `skillCooldowns` `spawnCenter` `temaDaTela` `terraProtegidaAte` `torreRecorde` `ultimaCorrida` `ultimaQueda` `vendido` `vivo` `homunculo` `zIndex`
+
+## Not decided yet
+
+Every name here is an open task. When it is settled, move it to the table it belongs to, with a decision and a reason.
+
+Guide pages, until their audit note is done (docs/notes/A1 to A6): `guide-primeiros-passos` `guide-cacada` `guide-offline` `guide-status-e-builds` `guide-skills-e-rotacao` `guide-classes` `guide-equipamento` `guide-armario` `guide-visual` `guide-grupo` `guide-chefes` `guide-debuffs` `guide-torre` `guide-reliquias` `guide-poder` `guide-forja` `guide-cartas` `guide-codex` `guide-talentos` `guide-missoes` `guide-loja-mvp` `guide-configuracoes` `guide-consulta-itens` `guide-consulta-skills` `guide-licoes`
+
+Saved settings nobody has reviewed: `areaEscolhida` `armario` `alvoDeSuporte` `suporteTotal` `apoiador` `aoVoltar` `armarioDaArena` `vagaDoArmario` `campeaoNaHora` `chefesFavoritos` `codexAutomatico` `comidaAutomatica` `comidaAutomaticaPausada` `companheiros` `conjuntoDeReliquia` `reliquiasGuardadas` `depoisDoChefe` `modoDaFila` `filaDeCaca` `grupoPadrao` `gruposSalvos` `offlineRoomId` `stamina` `talentosAtributos` `cacadaDeTreino` `vestirSozinho` `escolhidos` `lider` `modo` `principal` `secundario` `atributosDoConjunto` `tipoDoConjunto`
+
 ## Next, in order
 
 1. Tower and relics, before the party reaches Lv 70.

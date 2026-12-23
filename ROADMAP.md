@@ -1,9 +1,68 @@
-# Roadmap and working notes
+# Roadmap
 
-Read this first in a new thread. One line per mechanic: what the script does, what is known, what is next.
-Status: [x] done and seen working live · [~] partly done or not verified live · [ ] not automated · [-] left to the player on purpose.
+The checklist. Rules, paths and evidence levels: `AGENTS.md`. [x] done and seen working · [~] started · [ ] open.
+Goal: Lv 99, full gear, then rebirth, as fast as possible; then alts to fill the roster per activity.
 
-## Mechanics
+## Phase 0: Workshop
+- [x] Project folder, fresh clone, test tools; `eng/all.js` runs every suite
+- [x] `coverage.js` also checks the 25 Guide pages and every saved setting (58 names open)
+- [x] AGENTS.md, this checklist, old simulations archived, `unverified` tags
+- [x] L2: the real game on a save copy, without the picture (1.2 cores each)
+- [~] L1 against L2 match test: `docs/notes/P0-match-test.md`
+
+## Phase 1: Full Guide audit (read-only)
+- [ ] A1 Hunting: primeiros-passos, cacada, offline, configuracoes, licoes
+- [ ] A2 Characters: status-e-builds, skills-e-rotacao, classes, consulta-skills
+- [ ] A3 Gear: equipamento, armario, visual, forja, cartas, consulta-itens
+- [ ] A4 Party and bosses: grupo, chefes, debuffs, poder
+- [ ] A5 Tower: torre, reliquias
+- [ ] A6 Progression: codex, talentos, missoes, loja-mvp
+- [ ] Ranked list of findings (below), every coverage name settled or assigned
+
+## Phase 2: Hunting mode that re-tests itself
+- [ ] Re-check the other modes on a timer per map (about 4 min per 2 h; less for one far behind)
+- [ ] New test after a change of levels (5+), skills, build, rotation, gear, enchants, puller, healer, power up or down 10%
+- [ ] Old samples expire; a shortcut from other maps is confirmed on the map
+- [ ] Score on exp/h (zeny/h when short), minus potions and deaths
+- [ ] Try other pullers than the plan's tank
+- [ ] Read mode and puller back after setting them
+- [ ] Fixed map area against the random rotation (`areaEscolhida`)
+- [ ] Panel: result, age, reason and next test per map and mode
+
+## Phase 3: Tower and relics (before Lv 70)
+- [ ] Decode entry, charges, support role, leaf, coins, first relics
+- [ ] Automate runs (team of 3, no class twice), buy and refine relics
+- [ ] Never interrupt a hunt test, boss fight or Arena
+
+## Phase 4: Skills, rotations, triggers
+- [ ] Per plan class: skill order, 6 attack slots, minimum targets, support conditions, SP limits
+- [ ] Boss profile, dodge, fight back, preferred target, traps, full support
+- [ ] Debuff answers for bosses
+- [ ] `unverified`: NVA Wizard, fixed cast enchants. Then the classes of Phase 5
+
+## Phase 5: Party and the road to 99
+- [ ] Screen all 20 classes with tuned rotations at Lv 30, 50, 70, 85, 99 and reborn. `unverified`: the 6-slot plan
+- [ ] Best party per activity: levelling, zeny, gear, MVPs, Tower, Arena (`unverified` team)
+- [ ] Route in hours: main six to 99 first, alts along the way, or mixed
+- [ ] Alt recipe: leader mode, map level, carriers, swap order, gear passed down
+- [ ] Rebirth: when, order, one at a time or together
+- [ ] Confirm the winner on L1
+
+## Phase 6: The rest of the ranked list
+- [ ] Gear, cards, forge, second enchant line (`unverified` set bonus types), costume recycling, Kitchen, endless talent, Codex order, Treasure Map rerolls, offline map, quests, MVP coins, Dominion (`unverified`)
+
+## Phase 7: Roster automation and final check
+- [ ] Script applies the Phase 5 plan: create, seat, bench, level alts, 3 saved parties
+- [ ] Rebirth automation (player told first)
+- [ ] Final live run of several hours; every box ticked or explained; coverage 0 gaps
+
+## Ranked findings
+
+Filled by Phase 1.
+
+## State of each mechanic before this project (v1.18.0)
+
+Numbers "in the engine" below are `unverified`.
 
 The complete list, checked against the game's code, is in MECHANICS.md. After a game update run `node coverage.js <bundle>` first.
 
