@@ -1931,10 +1931,11 @@
   }
   // Boss rooms, Treasure Maps and the Tower are not hunts.
   const calmRoom = () => { const r = S().progress.roomId; return !/^(mini_|mvp_|mapa_)/.test(r) && (!roomsLive || !!roomsLive[r]); };
-  // No test starts while the hunt is about to be left or something is collected on the side.
+  // No test starts while the hunt is about to be left. Collecting a beaten boss (`coleta`) pays items only and the
+  // party hunts on, so it does not count.
   function testBlocked() {
     const p = party(), d = lastDecision && /^daily quest.*about (\d+) min/.exec(lastDecision.why);
-    return !!(S().progress.torre || p.filaDeChefes || (p.filaRepetindo || []).length || mem.bossFight || (d && +d[1] < 15));
+    return !!(S().progress.torre || (p.filaDeChefes && !p.filaDeChefes.coleta) || (p.filaRepetindo || []).length || mem.bossFight || (d && +d[1] < 15));
   }
   function armTarget() {
     if (cfg.huntMode !== 'auto') return cfg.huntMode;
@@ -1942,7 +1943,7 @@
     if (!calmRoom() || fieldMembers().length < 3) return cur;
     const x = modeRec(), open = openArms(x); if (!open.length) return 'junto';
     const pick = open.includes(x.pick) ? x.pick : 'junto';
-    const t = testBlocked() ? null : nextTest(x);
+    const t = testBlocked() && !modeTesting() ? null : nextTest(x); // a window in progress is finished
     return t && !t.in ? t.arm : pick;
   }
   const modeTarget = () => gameMode(armTarget());
