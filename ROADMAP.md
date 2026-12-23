@@ -30,17 +30,20 @@ Goal: Lv 99, full gear, then rebirth, as fast as possible; then alts to fill the
 - [x] F5 Mercenary only when nobody heals: a tie on L2 (v1.18.4, note F19-F5)
 
 ## Phase 2: Hunting mode that re-tests itself
-- [ ] Re-check the other modes on a timer per map (about 4 min per 2 h; less for one far behind). Windows of the same mode differ by 11%: add up many windows, call gaps within the noise a tie
-- [ ] New test after a change of levels (5+), skills, build, rotation, gear, enchants, puller, healer, power up or down 10%
-- [ ] Old samples expire; a shortcut from other maps is confirmed on the map
-- [ ] Score on exp/h (zeny/h when short), minus potions and deaths
-- [ ] Try other pullers than the plan's tank
-- [ ] Read mode and puller back after setting them
+- [x] Re-check the other modes on a timer per map (about 4 min per 2 h; less for one far behind). Windows of the same mode differ by 11%: add up many windows, call gaps within the noise a tie
+- [x] New test after a change of levels (5+), skills, build, rotation, gear, enchants, puller, healer, power up or down 10%
+- [x] Old samples expire; a shortcut from other maps is confirmed on the map
+- [x] Score on exp/h (zeny/h when short), minus potions and deaths
+- [x] Try other pullers than the plan's tank
+- [x] Read mode and puller back after setting them
 - [-] Fixed map area: checked in the code, areas and their bonus are off on every normal map
 - [x] Hidden tab: with page timers slowed to one a minute the script hung with a window open (L2). It now runs on a Worker clock like the game (v1.18.5)
 - [x] Narrow window: party power read from the map list (the map choice waited forever), Arena opened from town (v1.18.5, both seen on L1)
 - [ ] Narrow window: see the 5 Arena fights run on L1 (on 12-23 the window opened, but the day was already used up)
-- [ ] Panel: result, age, reason and next test per map and mode
+- [x] Panel: result, age, reason and next test per map and mode
+- [x] The best measured mode leads from the first windows on; a zeny dip that refills within 20 min no longer leaves the best map (v1.20.0, both seen on L1)
+- [x] 2b: the map is chosen by measured exp/h; zeny trips only where 90% of the best exp holds (v1.20.0, notes P2-modes, P2b-map-exp)
+- [ ] See one timed re-test on L1 (so far only in the suite; re-tests after a setup change were seen live many times)
 
 ## Phase 3: Tower and relics (before Lv 70)
 - [ ] Decode entry, charges, support role, leaf, coins, first relics
