@@ -71,7 +71,7 @@ Goal: Lv 99, full gear, then rebirth, as fast as possible; then alts to fill the
 ## Phase 7: Roster automation and final check
 - [x] Script applies the Phase 5 plan: creates, seats, benches and levels alts (v1.25.0, L2 and `simalts.js`; live only once the six are 99). Saved parties: not needed, the script seats the party itself
 - [x] Rebirth automation behind its switch, off until the player turns it on (v1.22.0, L2, note P7-rebirth). Fixed on the way: the quests task could turn in a rebirth with the switch off
-- [x] Final live run on v1.25.3, 12-23 14:45 to 18:08 watched: no page errors, levels 81-82 to 84-85, Forgotten Temple 1.6-1.79M exp/h, Windy Peak up to 2.04M, 6 new bosses beaten, no full wipe, 9 deaths. Coverage 0 gaps. Not seen live: the exit after a first full wipe (suite only), alts (from Lv 99), rebirth (switch off), the 18:57 Tower charge (the pane was closed)
+- [x] Final live run on v1.25.3, 12-23 14:45 to 18:08 watched: no page errors, levels 81-82 to 84-85, Forgotten Temple 1.6-1.79M exp/h, Windy Peak up to 2.04M, 5 new bosses beaten, no full wipe, 9 deaths. Coverage 0 gaps. Not seen live: the exit after a first full wipe (suite only), alts (from Lv 99), rebirth (switch off), the 18:57 Tower charge (the pane was closed)
 - [x] Game 1.0.16 and 1.0.17 (12-23, seen at 19:12): ranking and account reward changes only. All 2,024 engine exports are the same, coverage 0 gaps, 19 suites with 400 checks pass, v1.25.3 runs on the new page without errors (L2)
 
 ## Ranked findings
