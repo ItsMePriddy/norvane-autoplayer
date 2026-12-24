@@ -1,6 +1,6 @@
 # Roadmap
 
-The checklist. Rules, paths and evidence levels: `AGENTS.md`. [x] done and seen working · [~] started · [ ] open.
+The checklist. Rules, paths and evidence levels: `AGENTS.md`. [x] done and seen working · [~] automated in part, the row says what is left out and why · [ ] open.
 Goal: Lv 99, full gear, then rebirth, as fast as possible; then alts to fill the roster per activity.
 
 ## Phase 0: Workshop
@@ -39,7 +39,7 @@ Goal: Lv 99, full gear, then rebirth, as fast as possible; then alts to fill the
 - [-] Fixed map area: checked in the code, areas and their bonus are off on every normal map
 - [x] Hidden tab: with page timers slowed to one a minute the script hung with a window open (L2). It now runs on a Worker clock like the game (v1.18.5)
 - [x] Narrow window: party power read from the map list (the map choice waited forever), Arena opened from town (v1.18.5, both seen on L1)
-- [ ] Narrow window: see the 5 Arena fights run on L1 (on 12-23 the window opened, but the day was already used up)
+- [x] Narrow window: 5 Arena fights on L1, 12-23 18:02, two minutes after the reset: 5 won, 0 lost, +5 MVP coins, +100k zeny (v1.25.3)
 - [x] Panel: result, age, reason and next test per map and mode
 - [x] The best measured mode leads from the first windows on; a zeny dip that refills within 20 min no longer leaves the best map (v1.20.0, both seen on L1)
 - [x] 2b: the map is chosen by measured exp/h; zeny trips only where 90% of the best exp holds (v1.20.0, notes P2-modes, P2b-map-exp)
@@ -71,7 +71,8 @@ Goal: Lv 99, full gear, then rebirth, as fast as possible; then alts to fill the
 ## Phase 7: Roster automation and final check
 - [x] Script applies the Phase 5 plan: creates, seats, benches and levels alts (v1.25.0, L2 and `simalts.js`; live only once the six are 99). Saved parties: not needed, the script seats the party itself
 - [x] Rebirth automation behind its switch, off until the player turns it on (v1.22.0, L2, note P7-rebirth). Fixed on the way: the quests task could turn in a rebirth with the switch off
-- [ ] Final live run of several hours; every box ticked or explained; coverage 0 gaps
+- [x] Final live run on v1.25.3, 12-23 14:45 to 18:08 watched: no page errors, levels 81-82 to 84-85, Forgotten Temple 1.6-1.79M exp/h, Windy Peak up to 2.04M, 6 new bosses beaten, no full wipe, 9 deaths. Coverage 0 gaps. Not seen live: the exit after a first full wipe (suite only), alts (from Lv 99), rebirth (switch off), the 18:57 Tower charge (the pane was closed)
+- [x] Game 1.0.16 and 1.0.17 (12-23, seen at 19:12): ranking and account reward changes only. All 2,024 engine exports are the same, coverage 0 gaps, 19 suites with 400 checks pass, v1.25.3 runs on the new page without errors (L2)
 
 ## Ranked findings
 
@@ -128,7 +129,7 @@ The complete list, checked against the game's code, is in MECHANICS.md. After a 
 | [ ] | MVP rooms, boxes | the MVP request opens at Lv 50 and only counts mini-boss kills made after "talk" (the quest task clicks it). The boss planner already handles MVP rooms with the same safety rules. Unknown: whether collected mini-bosses count for the request. v1.13.0 opens boxes in the bag |
 | [~] | Dailies, weeklies, presence, season pass | v1.9.1: map follows open dailies (kill in map / race / element, collect); v1.10.3: fastest map; v1.10.4: the Codex leaves the items a daily is collecting. Weekly "12 dailies" pays 2.98M z + 8 gift boxes, so finish 3 a day. A swap costs 500 z x highest level: never clicked (its button looks like a claim button!). Attendance pays itself; season pass claimed since v1.10.1. All 3 dailies of the first day done live |
 | [ ] | Tower, relics | from Lv 70 |
-| [~] | Arena | v1.18.0, asked for by the player: 5 fights a day, 1 MVP coin and 20k z per win. Game's simulator, Lv 66: every team of three beat bots 10 of 10; Crusader + Wizard + Knight or Hunter also won 4 of 4 against player teams. Redraws for bots up to 4 times. Opening it sends the party to town for the few minutes it takes. Tested on a mock window, not live yet |
+| [x] | Arena | v1.18.0, asked for by the player: 5 fights a day, 1 MVP coin and 20k z per win. Game's simulator, Lv 66: every team of three beat bots 10 of 10; Crusader + Wizard + Knight or Hunter also won 4 of 4 against player teams. Redraws for bots up to 4 times. Opening it sends the party to town for the few minutes it takes. Tested on a mock window, not live yet |
 | [-] | Homunculus | Alchemists only, none in the plan |
 | [x] | Offline map, hunt route | offline hunting uses the last map hunted, which the script picks; best left unset. The route only rotates maps on a timer: not needed |
 | [-] | Chat, donations, account, party slots over 100k | the player's call |

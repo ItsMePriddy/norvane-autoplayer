@@ -1,6 +1,6 @@
 # Every game mechanic and who handles it
 
-Built from the game's own code (1.0.15), not from memory. After every game update run
+Built from the game's own code (1.0.17), not from memory. After every game update run
 `node coverage.js <index-*.js>`: it lists each unlock, main window, engine action and window action that neither this file nor the script names.
 A name here means "looked at and decided", not "automated": the status says which.
 
