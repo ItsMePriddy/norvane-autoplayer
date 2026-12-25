@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.25.3
+// @version      1.25.4
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.25.3';
+  const VERSION = '1.25.4';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -764,6 +764,13 @@
     if (sup.some((id) => !slots.includes(id) || disabled.includes(id))) why.push('support');
     return { want, sup, why };
   }
+  // The combat window of any member, benched too: the party bar of the main screen opens it on the named tab.
+  // (Game 1.1 took this handler out of the party window.)
+  function openCombat(id) {
+    const bar = firstProps('onOpenRotacao', (p) => p.onAlternarPasso);
+    if (bar) bar.onOpenRotacao(id, 'ataque');
+    return !!bar;
+  }
   async function taskSkills() {
     if (!due('skills', 60000) || anyModalOpen() || userBusy()) return;
     const p = party();
@@ -775,11 +782,7 @@
       if ((mem.skillsTried[tryKey] || 0) > Date.now() - 30 * 60000) continue;
       mem.skillsTried[tryKey] = Date.now(); saveMem();
       const prevActive = p.activeId;
-      // The combat window opens from the party window (any member, benched too).
-      const gb = $('[data-guia=botao-grupo]'); click(gb && (gb.querySelector('button') || gb));
-      const pw = await waitFor(() => anyModalOpen() && firstProps('onOpenRotacao'), 2500); // the main screen has one too, without effect
-      if (pw) { await sleep(150); firstProps('onOpenRotacao').onOpenRotacao(m.id); }
-      else { await closeModals(); await selectMember(m.id); const ab = firstProps('onAbrirRotacao'); if (ab) ab.onAbrirRotacao(); }
+      if (!openCombat(m.id)) { await closeModals(); await selectMember(m.id); const ab = firstProps('onAbrirRotacao'); if (ab) ab.onAbrirRotacao(); }
       let w = await waitFor(() => firstProps('onSetSupportSlot') || firstProps('onSetStep'), 1500);
       if (!w) { log('skills: combat window did not open'); await closeModals(); return; }
       if (w.aba && w.aba !== 'cacada' && w.onAbaChange) { w.onAbaChange('cacada'); await sleep(250); }
@@ -837,9 +840,7 @@
     for (const m0 of ms) {
       const now = () => party().members.find((x) => x.id === m0.id) || m0; if (!bossProfileDiff(now())) continue;
       if (!n) await closeModals();
-      const gb = $('[data-guia=botao-grupo]'); click(gb && (gb.querySelector('button') || gb));
-      const pw = await waitFor(() => anyModalOpen() && firstProps('onOpenRotacao'), 2500);
-      if (pw) { await sleep(150); firstProps('onOpenRotacao').onOpenRotacao(m0.id); }
+      const pw = openCombat(m0.id);
       const W = () => firstProps('onPerfilChefeChange', (p) => p.character && p.character.id === m0.id);
       if (!pw || !(await waitFor(W, 2500))) { log('boss: combat window did not open for the boss settings'); break; }
       W().onAbaChange('chefe'); await waitFor(() => W() && W().aba === 'chefe', 1500);
@@ -1788,10 +1789,7 @@
       if (want === ((m.autoPotion || {}).hpPotionId || null)) want = undefined;
       if (want === undefined && !sp) continue;
       const prev = party().activeId; const spNow0 = spNow(m);
-      const gb = $('[data-guia=botao-grupo]'); click(gb && (gb.querySelector('button') || gb));
-      // The main screen has an onOpenRotacao too, which does nothing here: wait for the Party window itself.
-      const pw = await waitFor(() => anyModalOpen() && firstProps('onOpenRotacao'), 2500);
-      if (pw) { await sleep(150); firstProps('onOpenRotacao').onOpenRotacao(m.id); }
+      const pw = openCombat(m.id);
       const w = pw && await waitFor(() => firstProps('onAutoPotionChange', (p) => p.character && p.character.id === m.id), 2500);
       if (!w) { log('potions: combat window did not open'); await closeModals(); return; }
       if (w.aba && w.aba !== 'cacada' && w.onAbaChange) { w.onAbaChange('cacada'); await sleep(250); }
