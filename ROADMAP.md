@@ -76,8 +76,9 @@ Goal: Lv 99, full gear, then rebirth, as fast as possible; then alts to fill the
 - [x] Game 1.1.0 to 1.2.0 (12-24): skills and potions could no longer open the combat window; fixed (v1.25.4, L2 and L1)
 - [x] Sage or rebirth first, with all six at 99: a new Sage takes the Hunter's seat (+13 to +17% kills/h), rebirths come later; map for the carried one from 38 new L2 runs (v1.26.1, note P8-sage-or-rebirth)
 - [x] Narrow window: finished class trials and requests are turned in from the quest window (v1.26.0)
-- [ ] Game 1.1.0+: `coverage.js` no longer finds the hunting-mode window code; pets and Super Novice are not decided yet
-- [ ] Arena menu not found in a narrow window on 12-25 (L1)
+- [x] Game 1.1.0 to 1.2.2: `coverage.js` finds the window code again, 0 gaps on 1.2.0 and 1.2.2; pets and Super Novice measured and left out (v1.26.2, note P9-pets-super-novice)
+- [x] Arena menu not found in a narrow window: its tab is hidden while another bottom tab is open. Wide windows lost the menu with game 1.2.1. Both fixed (v1.26.2, L2; a fight on L1 not seen yet)
+- [ ] Wide windows (over 900 px): skills and potions cannot open the combat window since game 1.1 (L2, note P9)
 
 ## Ranked findings
 

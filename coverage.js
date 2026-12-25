@@ -14,7 +14,7 @@ const word = (n) => new RegExp('\\b' + n + '\\b').test(script), all = (re, x) =>
 const cut = (from, to, what) => { const a = t.indexOf(from), b = to ? t.indexOf(to, a) : a; if (a < 0 || b < 0) throw new Error(what + ' not found'); return [a, b]; };
 const [g0, g1] = cut('=[{id:"primeiros-passos"', '{id:"licoes",grupo', 'Guide pages');
 const [l0] = cut('modoDeCacada:["espalhado","junto","puxar"].find(', '', 'save loader'), loader = t.slice(l0 - 9000, l0 + 9000);
-const [u0] = cut('.modoDeCacada=ne', '', 'window code'), ui = t.slice(u0 - 50000);
+const u0 = t.search(/\w\.modoDeCacada=[\w$]+,[\w$]+\(\)\}/), ui = t.slice(u0 - 50000); if (u0 < 0) throw new Error('window code not found'); // variable names change with every build
 const fields = [...all(/([a-z]\w{3,}):(?:typeof )?[a-z]\.(?=\1)/g, loader), ...all(/(?<![\w$])a\.([a-z]\w{3,})=(?!=)/g, loader), ...all(/!==void 0\?\{([a-z]\w{3,}):[a-z]\}/g, t),
   ...all(/(?<![\w$.])[\w$]+(?:\.current|\(\))?(?:\.party|\.progress)?\.([a-z][A-Za-z]{3,})(?:\?\?)?=(?![=>])/g, ui)];
 const groups = {

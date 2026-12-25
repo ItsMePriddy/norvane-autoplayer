@@ -1,6 +1,6 @@
 # Every game mechanic and who handles it
 
-Built from the game's own code (1.0.17), not from memory. After every game update run
+Built from the game's own code (1.2.2), not from memory. After every game update run
 `node coverage.js <index-*.js>`: it lists each unlock, main window, engine action and window action that neither this file nor the script names.
 A name here means "looked at and decided", not "automated": the status says which.
 
@@ -30,10 +30,12 @@ late talent.
 | [x] | Builds, stats, skills, rotation | custom Wizard build; class change window answered | `trocarDeBuild` `guardarBuildPropria` `investirSkillsDaBuild` `botao-status` `botao-skills` |
 | [x] | Character slots | slots over 100k are the player's call | `segundo_personagem` `terceiro_personagem` `quarto_personagem` `quinto_personagem` `sexto_personagem` `buyPartySlot` `comprarVaga` `abrirVagasPeloNivel` `botao-grupo` |
 | [x] | Talents | value per zeny | `talentos` `evoluirTalento` `evoluirTalentoAteOMaximo` `botao-talentos` |
-| [-] | Endless talent (after the tree is full) | the tree itself still costs about 276M z, 2-3 days of income; look again when it is full | `evoluirSemFim` |
+| [-] | Endless talent (after the tree is full) | the tree itself still costs about 276M z, 2-3 days of income; look again when it is full. Moving its points is free (game 1.2.2) | `evoluirSemFim` `onRedistribuirSemFim` |
 | [~] | Costumes and enchants | v1.17.0, Wizards only: other classes showed no measurable gain | `encantar` `escolherEncanto` `ressortearEncanto` `vestirCostume` `liberarChapeuSimples` `guardarCostume` `sortearCostumeDeChefe` `botao-chapeus-simples` |
 | [-] | Second enchant line | needs 5 different costumes of one slot, up to 60 MVP coins; coins go to the fixed-cast enchants first (+15% on L2) |  |
 | [-] | Recycle spare costumes | max(1000, lv^2 x 5) = 25k z at Lv 70, under a minute of income; duplicates only come from random boxes | `reciclarCostume` `reciclarRepetidos` |
+| [-] | Pets (game 1.1.0) | six pets at the top level are a tie on L2 (note P9-pets-super-novice): at most 2% damage each and about +0.8% exp for the party. Handing them out once by hand is enough, all else grows by itself | `guide-pets` `botao-pets` `equiparPet` `guardarPet` `escolherBonusDoPet` `escolherAparenciaDoPet` `aceitarEncomenda` `entregarEncomenda` `onEquipar` `onGuardar` `onSoltar` `onBonus` `onNome` `onAparencia` `onAceitar` `onDesafio` `pets` `ovos` `encomenda` `amizadeDosPets` `bonusDosPets` `desafiosDePet` `brutosOffline` |
+| [-] | Super Novice (game 1.2.0, a Novice's choice from Lv 45) | 11-13% fewer kills than the Hunter it would replace; a Sage in that seat gains (same note). The script changes every Novice's class at Job 10 | `super_novice` |
 | [-] | Homunculus | Alchemists only; none in the plan | `botao-homunculo` `escolherHomunculo` `evoluirHomunculo` `usarSkillDoHomunculo` `usarMoonlight` |
 
 ## Gear and items
@@ -45,8 +47,9 @@ late talent.
 | [x] | Set stat and set bonus type (free switches) | measured on two maps: nothing clearly beats the game's defaults, Wizards already get -40% fixed cast; mana or life instead loses 14-24%. Left alone | `onAtributosDoConjunto` `onTipoDoConjunto` `onPapel` |
 | [x] | Cards and album | | `cartas` `botao-cartas` `reciclarCarta` `reciclarSobrando` `entregarCostumesDoAlbum` |
 | [x] | Selling, drop rules | | `venda_automatica` `sellAllMaterials` `sellPriceFor` |
-| [x] | Storage, gifts, old boxes | | `botao-armazem` `botao-de-caixa` `coletarDoArmazem` `coletarTudoDoArmazem` `abrirCaixaDoArmazem` `abrirCaixaAntiga` `guardarNoArmazem` `botao-mensagens` `resgatarPresente` `entregarPresenteDaPromocao` |
+| [x] | Gifts, old boxes | since game 1.2.2 boss drops go straight to the bag; the script no longer opens the storage | `botao-armazem` `botao-de-caixa` `coletarDoArmazem` `coletarTudoDoArmazem` `abrirCaixaDoArmazem` `abrirCaixaAntiga` `guardarNoArmazem` `botao-mensagens` `resgatarPresente` `entregarPresenteDaPromocao` |
 | [-] | Kitchen and food | a +5 dish costs 10k z per dose for about +6% of one character; beaten bosses are collected without a fight, so it would only help a first win | `cozinha` `cozinhar` `guardarIngredientesDaCozinha` `comprarComida` `comerUm` `comerNoGrupo` `comerSozinho` |
+| [-] | Own storage (game 1.2.2, 300 pieces) | the script sells, hands in or forges what it finds; only gear that did not fit a full bag lands there by itself | `onColetarTudo` `guardarPecaNoStorage` `guardarPilhaNoStorage` `onGuardarNoStorage` `onGuardarPeca` `onGuardarPilha` `onTirarPeca` `onTirarPilha` |
 | [-] | Shop gear for zeny | drops and the forge are better | `buyEquipment` |
 | [-] | Wardrobe (saved outfits of gear and build) | the script sets both directly | `trocarPecaDoConjunto` `botao-armario` `guardarNoArmario` `vestirDoArmario` `vestirArmarioDoGrupoSalvo` `guardarGrupo` |
 
@@ -55,7 +58,7 @@ late talent.
 | | Mechanic | State | Game names |
 |---|---|---|---|
 | [x] | Map, hunting mode, puller, mercenary | | `escolherPuxadorDoGrupo` `contratarMercenaria` |
-| [x] | Mini-bosses, MVP rooms, queue, collection | no MVP win seen live yet | `miniboss` `botao-fila` `iniciarFila` `avancarFila` `iniciarColeta` `coletarOChefe` |
+| [x] | Mini-bosses, MVP rooms, queue, collection | no MVP win seen live yet | `miniboss` `botao-fila` `onPularChefe` `iniciarFila` `avancarFila` `iniciarColeta` `coletarOChefe` |
 | [x] | Fight speed in boss rooms and the Tower | v1.17.0 sets 3x once | `onVelocidade` |
 | [x] | Boss profile | v1.21.0: a copy of the hunting settings without minimum targets, so area skills also hit a lone boss (21% faster, L2). A profile the player made is left alone | `onPerfilChefeChange` `onToggleSoEmChefe` `onToggleSoSuporteEmChefe` |
 | [-] | Dodge and fight-back switches, preferred target, traps | six variants measured, all a tie (note P4-switches): defaults stay. No plan class uses traps | `onToggleNaoFogeDeArea` `onToggleNaoRevida` `onDefinirAlvoPreferido` `onAlternarArmadilha` |
@@ -65,7 +68,7 @@ late talent.
 | [x] | **Relics** | feature `relics`: damage lines, class pieces (record 50), skill pieces (80), refine | `reliquias` `criarReliquia` `refinarReliquia` `trocarConjuntoDeReliquias` |
 | [x] | Treasure Maps | | `mapas_do_tesouro` `abrirMapaAntigo` `guardarMapaAntigo` |
 | [-] | Reroll a Treasure Map's rules | 10 armor fragments a reroll, about two chests' worth; the forge needs those for the 10-piece bonus | `resortearRegrasDoMapa` `resortearAteARegra` |
-| [-] | Map Domain | measured: loses exp and zeny | `dominio` `conquistarMapa` `subirNivelDaGuilda` |
+| [-] | Map Domain | measured: loses exp and zeny, and an Echo's win counting since 1.2.0 does not change that | `dominio` `conquistarMapa` `subirNivelDaGuilda` |
 | [x] | Champions | hunted when met | `guardarCampeoes` |
 | [x] | Offline hunting | uses the last map | `offline` `iniciarCatchUpOffline` `gastarContratoOffline` |
 
@@ -82,7 +85,7 @@ late talent.
 ## Engine internals (nothing to decide)
 
 `abrirBarraDeConjuracao` `abrirRodaNaEntrada` `avancarDeArea` `avancarPorAmostra` `comerPeloKyrie` `criarAndarDaTorre`
-`criarPecaSimples` `criarPerfilDeChefe` `escolherSkillDeChefe` `gastarFlechaEncantada` `guardarConquistasFeitas`
+`criarPecaSimples` `criarPerfilDeChefe` `escolherSkillDeChefe` `gastarFlechaEncantada` `gastarKa` `guardarConquistasFeitas`
 `guardarNoTalkieBox` `iniciarArea` `sortearCampeao` `sortearEstadosDeCarta`
 
 ## Window actions reviewed
@@ -119,7 +122,7 @@ Window plumbing: `onAba` `onAbrir` `onAbrirBicho` `onAbrirCampeao` `onAbrirFila`
 
 ## Runtime data in the save (nothing to decide)
 
-`abriu` `activeBuffs` `ajustesAplicados` `allocatedStatPoints` `armaEsquerdaVisual` `armaVisual` `auraEscolhida` `awaitingRoomSelection` `bossSpawned` `caixasAbertas` `cidade` `combo` `comidasComidas` `conquistasFeitas` `corridas` `costumesTravados` `criticoExtraAte` `currentHp` `currentSp` `encantosDaArma` `energyCoatUntil` `esferas` `esperasZeradas` `fimMs` `galhoDaVez` `galhos` `gastos` `homunculoEscolhido` `homunculos` `imageSmoothingEnabled` `imageSmoothingQuality` `inheritedSkillPoints` `inicioMs` `isBoss` `jaTeveVocacao` `killCount` `ladderPrivado` `lastTickTimestamp` `linhagemDoRenascido` `loopEnabled` `mensagensResgatadas` `missaoAtual` `missoesIniciadas` `missoesResgatadas` `missoesVistas` `monsterAttackReadyAt` `naCidade` `noMapa` `numero` `offlineTime` `onerror` `onmessage` `ordemNaTela` `osiris` `pagos` `paraORanking` `pedidos` `peloGalho` `pendingRespawns` `pneumaAte` `presenca` `protegidoPor` `proxima` `quedas` `recompensasUnicas` `recorde` `roomStats` `sala` `salaAntesDoChefe` `search` `sementeDaConta` `semRecompensa` `skillCooldowns` `spawnCenter` `temaDaTela` `terraProtegidaAte` `torreRecorde` `ultimaCorrida` `ultimaQueda` `vendido` `vivo` `homunculo` `zIndex`
+`abriu` `activeBuffs` `ajustesAplicados` `allocatedStatPoints` `armazem` `armaEsquerdaVisual` `armaVisual` `auraEscolhida` `awaitingRoomSelection` `bossSpawned` `caixasAbertas` `cidade` `combo` `comidasComidas` `conquistasFeitas` `corridas` `costumesTravados` `criticoExtraAte` `currentHp` `currentSp` `encantosDaArma` `energyCoatUntil` `esferas` `esperasZeradas` `fimMs` `galhoDaVez` `galhos` `gastos` `homunculoEscolhido` `homunculos` `imageSmoothingEnabled` `imageSmoothingQuality` `inheritedSkillPoints` `inicioMs` `isBoss` `jaTeveVocacao` `killCount` `ladderPrivado` `lastTickTimestamp` `linhagemDoRenascido` `loopEnabled` `mensagensResgatadas` `missaoAtual` `missoesIniciadas` `missoesResgatadas` `missoesVistas` `monsterAttackReadyAt` `naCidade` `noMapa` `numero` `offlineTime` `onerror` `onmessage` `ordemNaTela` `osiris` `pagos` `paraORanking` `pedidos` `peloGalho` `pendingRespawns` `pneumaAte` `presenca` `protegidoPor` `proxima` `quedas` `recompensasUnicas` `recorde` `roomStats` `sala` `salaAntesDoChefe` `search` `sementeDaConta` `semRecompensa` `skillCooldowns` `spawnCenter` `temaDaTela` `terraProtegidaAte` `torreRecorde` `ultimaCorrida` `ultimaQueda` `vendido` `vivo` `homunculo` `zIndex`
 
 ## Guide pages and saved settings, decided in the Phase 1 audit
 

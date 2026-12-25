@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.26.1
+// @version      1.26.2
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.26.1';
+  const VERSION = '1.26.2';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -194,7 +194,7 @@
       forge: true,       // craft missing set pieces, fuse, reroll weapon affixes, dismantle for fragments
       potions: true,     // cheaper HP potions while someone heals and nobody dies
       cash: true,        // loot maps while zeny is short, exp maps otherwise
-      collect: true,     // collect storage (boss drops) and patch gifts
+      collect: true,     // patch gifts, and boxes in the bag
       map: true,         // pick and switch hunting maps
       create: true,      // create the plan's missing characters
       alts: true,        // once the plan is Lv 99 and geared: level extra characters one at a time
@@ -1907,7 +1907,7 @@
     return l.sort((a, b) => val(b) - val(a))[0];
   }
 
-  // 5b. Collect: boss drops / gifts waiting in storage, patch gifts in messages.
+  // 5b. Collect: patch gifts in messages, boxes in the bag (since game 1.2.2 boss drops go straight to the bag).
   async function openAndCall(openSel, propName, label) {
     const btn = $(openSel); if (!btn || btn.disabled || anyModalOpen()) return;
     click(btn);
@@ -1917,7 +1917,6 @@
   }
   async function taskCollect() {
     if (anyModalOpen() || userBusy()) return;
-    if (due('storage', 5 * 60000)) await openAndCall('[data-guia=botao-armazem]', 'onColetarTudo', 'storage');
     if (due('mail', 15 * 60000)) await openAndCall('[data-guia=botao-mensagens]', 'onResgatarTudo', 'gifts');
     if (due('boxes', 5 * 60000)) for (const id of ['gift_box', 'old_blue_box', 'old_card_album', 'old_violet_box']) {
       const n = Math.min(20, bagCount(id)), h = n && firstProps('onAbrirCaixa', (p) => typeof p.onSellOne === 'function'); if (!h) continue;
@@ -3130,9 +3129,12 @@
     const bar = $$('.arena-bloco-titulo', box), note = $('.album-aviso', box);
     return { used: last ? +last[1] : null, max: last ? +last[2] : 5, foes, save: bar[0] && $('button', bar[0]), redraw: bar[1] && $('button', bar[1]), note: note && note.style.visibility !== 'hidden' ? note.textContent.trim() : '' };
   }
-  // Narrow window: go to town and press one of its tabs. Seen live: one press of "Leave" can be ignored.
+  // Wide window: the menu beside the map (Hunt, Bosses, Tower, Town). Game 1.2.1 took the MVP shop out of it, so the boss queue names it.
+  const placesMenu = () => firstProps('onAbrir', (q) => typeof q.onFila === 'function');
+  // Narrow window: go to town and press one of its tabs. Seen live: one press of "Leave" can be ignored, and the tabs are
+  // hidden (but work) while the bar at the bottom shows party, inventory or earnings.
   async function townTab(re) {
-    const tab = () => $$('button.cidade-aba').find((q) => visible(q) && re.test(q.textContent.trim()));
+    const tab = () => $$('button.cidade-aba').find((q) => re.test(q.textContent.trim()));
     for (let i = 0; i < 3 && !tab(); i++) { click($('[data-guia=cidade]')); await waitFor(tab, 2500); }
     return click(tab());
   }
@@ -3140,7 +3142,7 @@
     const p = party();
     if (!arenaReady() || anyModalOpen() || userBusy() || inBossRoom() || S().progress.torre || S().progress.mapaAntigo || p.filaDeChefes || mem.bossFight || !due('arena', 60000)) return;
     const later = (why, h = 1) => { mem.arenaNo = Date.now() + h * 3600e3; saveMem(); log(`arena: ${why}; next try in ${h} h`); };
-    const nav = firstProps('onAbrir', (q) => typeof q.onLojaMvp === 'function'), from = S().progress.roomId;
+    const nav = placesMenu(), from = S().progress.roomId;
     const home = async () => { await closeModals(); if (!cfg.features.map && phase() === 'town') await goToRoom(from); }; // the map task does this when it is on
     if (nav) nav.onAbrir('arena'); // the party waits in town meanwhile
     else { // narrow window: the Arena is a tab in town
@@ -3273,7 +3275,7 @@
   }
   async function openTower() {
     const h = () => firstProps('onSubir', (q) => typeof q.onComprarFolha === 'function'); if (h()) return h();
-    const nav = firstProps('onAbrir', (q) => typeof q.onLojaMvp === 'function');
+    const nav = placesMenu();
     if (nav) nav.onAbrir('torre');
     else { // narrow window: a tab in town
       if (!(await townTab(/^(tower|torre)$/i))) return null;
@@ -3692,7 +3694,7 @@
     refine: 'Refine worn set gear: everything to +4 (never fails), current-tier weapons to the safe limit, armor too when rich',
     potions: 'While someone heals and nobody has died lately, use a cheaper HP potion; back to automatic after a wipe or when rich. Fighters stop buying SP potions when potions eat over 40% of income',
     cash: 'Zeny short: hunt the best-paying map instead of exp or gear, until zeny is twice the line',
-    collect: 'Collect storage (boss drops) and patch gifts',
+    collect: 'Collect patch gifts and open boxes in the bag',
     map: 'Choose and switch hunting maps',
     create: 'Create the plan\'s missing characters (one at a time, straight into the field)',
     alts: 'Once the whole plan is Lv 99 and geared: level extra characters one at a time in the last seat, creating them when needed',

@@ -39,7 +39,7 @@ Console helpers (F12): `NVA.talentPlan()`, `NVA.mercWants()`, `NVA.partyWants()`
 | refine | Worn set gear to +4 (never fails), weapons of the current tier to the safe limit, armor too when cash is rich. Needs the Forge unlocked. |
 | potions | A cheaper HP potion while someone heals and nobody died in the last 3 h. A potion you picked yourself is left alone. |
 | cash | Hunts the best-paying map while zeny is short (see Cash). |
-| collect | Storage "collect all" (boss drops), patch gifts. |
+| collect | Patch gifts and boxes in the bag. Boss drops arrive in the bag by themselves since game 1.2.2. |
 | create | Fills a free party slot with a new character (the plan decides its class at Job 10). |
 | leader | When the level gap in the field is ≥ 15, makes the lowest character leader (gets 65% of exp); back to even split when the gap is < 5. In between, the lead passes to the new lowest once the leader is 3+ levels above them. |
 | huntMode | Sets the hunting mode from Settings (default **Together**) once 3+ characters hunt. |
