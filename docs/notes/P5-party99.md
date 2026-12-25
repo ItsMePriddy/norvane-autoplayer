@@ -31,6 +31,8 @@ Gear in all runs was that of 12-23, Lv 66: at full gear the order may shift.
 | Arena | Crusader, Wizard and Knight or Hunter | the game's own simulator, 10 of 10; fights on L1 before v1.20 |
 | Carrying an alt | the six without the Knight, alt leads | P5-route |
 
+**Later (12-25, full gear, game 1.2.0):** a Sage in the Hunter's seat is 13-17% faster, see P8-sage-or-rebirth.
+
 **Script change.** None to the plan. `ALTS` (Bard, Alchemist, Crusader) adds variety, not speed.
 
 **Not done, with reason.** Lv 30, 50 and 85 screens: the plan is past 30 and 50, and 69 and 99 agree. Reborn classes: nobody is reborn, and

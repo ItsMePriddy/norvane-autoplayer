@@ -62,7 +62,7 @@ Goal: Lv 99, full gear, then rebirth, as fast as possible; then alts to fill the
 - [x] Best party per activity: levelling, zeny, gear, MVPs, Tower, Arena (note P5-party99)
 - [x] Route in hours: main six to 99 first (about 47 h from Lv 73), then alts at 15-29 h each; along the way an alt takes about 51 h and the six stand still (note P5-route)
 - [x] Alt recipe: leads, five Lv 99 carriers, exp-tagged map up to about 14 levels above, one at a time in the Knight's seat (note P5-route)
-- [x] Rebirth: after 99 and full gear, one at a time, Hunter first, Crusader and Priest last; the switch stays the player's (notes P5-route, P7-rebirth)
+- [x] Rebirth: after 99 and full gear, one at a time, Knight first, Crusader and Priest last; the switch stays the player's (notes P5-route, P7-rebirth, P8-sage-or-rebirth)
 - [x] Confirm the winner on L1: it is the party that plays live, 1.4-1.5M exp/h at Lv 75 on 12-23
 
 ## Phase 6: The rest of the ranked list
@@ -73,6 +73,11 @@ Goal: Lv 99, full gear, then rebirth, as fast as possible; then alts to fill the
 - [x] Rebirth automation behind its switch, off until the player turns it on (v1.22.0, L2, note P7-rebirth). Fixed on the way: the quests task could turn in a rebirth with the switch off
 - [x] Final live run on v1.25.3, 12-23 14:45 to 18:08 watched: no page errors, levels 81-82 to 84-85, Forgotten Temple 1.6-1.79M exp/h, Windy Peak up to 2.04M, 5 new bosses beaten, no full wipe, 9 deaths. Coverage 0 gaps. Not seen live: the exit after a first full wipe (suite only), alts (from Lv 99), rebirth (switch off), the 18:57 Tower charge (the pane was closed)
 - [x] Game 1.0.16 and 1.0.17 (12-23, seen at 19:12): ranking and account reward changes only. All 2,024 engine exports are the same, coverage 0 gaps, 19 suites with 400 checks pass, v1.25.3 runs on the new page without errors (L2)
+- [x] Game 1.1.0 to 1.2.0 (12-24): skills and potions could no longer open the combat window; fixed (v1.25.4, L2 and L1)
+- [x] Sage or rebirth first, with all six at 99: a new Sage takes the Hunter's seat (+13 to +17% kills/h), rebirths come later (v1.26.0, note P8-sage-or-rebirth)
+- [x] Narrow window: finished class trials and requests are turned in from the quest window (v1.26.0)
+- [ ] Game 1.1.0+: `coverage.js` no longer finds the hunting-mode window code; pets and Super Novice are not decided yet
+- [ ] Arena menu not found in a narrow window on 12-25 (L1)
 
 ## Ranked findings
 

@@ -94,7 +94,7 @@ The gap is **monster level minus that character's own level**.
 | # | Joins at party Lv | Path (builds) | Job |
 |---|---|---|---|
 | 1 | 1 | **Swordsman → Crusader → Paladin** (`swordsman_vit` → `crusader_b` → `paladin`) | Tank. Solos Lv 1–11. |
-| 2 | 12 | **Archer → Hunter → Sniper** (`archer_double` → `hunter_b` → `sniper`) | Damage on single and flying targets. |
+| 2 | 12 | **Archer → Hunter → Sniper** (`archer_double` → `hunter_b` → `sniper`) | Damage on single and flying targets. Once all six are Lv 99 a new Sage (`mage_firewall` → `sage_alt`) takes this seat (v1.26.0, docs/notes/P8). |
 | 3 | 20 | **Mage → Wizard → High Wizard** (`mage_firewall` → `wizard_b` → `high_wizard`) | Area damage. |
 | 4 | 28 | **Acolyte → Priest → High Priest** (`acolyte_suporte` → `priest_b` → `high_priest`) | Heals and buffs. |
 | 5 | 38 | **Mage → Wizard → High Wizard** (same) | Area damage. |

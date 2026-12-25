@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.25.4
+// @version      1.26.0
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.25.4';
+  const VERSION = '1.26.0';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -168,6 +168,10 @@
     { first: 'swordsman', second: 'crusader', b1: 'swordsman_vit', b2: 'crusader_b', bT: 'paladin', role: 'extra: second tank' },
   ];
 
+  // Once the whole plan is Lv 99 a new Sage takes the Hunter's seat for good; the Hunter waits on the bench. Measured with the
+  // player's own party (docs/notes/P8-sage-or-rebirth.md): +13 to +17% kills/h, already from Lv 70 on, against +3% for a reborn Hunter.
+  const SAGE = { first: 'mage', second: 'sage', b1: 'mage_firewall', b2: 'sage_alt', bT: 'professor', role: 'bolts, and elements for the fighters\' weapons' };
+
   const DEFAULTS = {
     enabled: true,
     tickMs: 4000,
@@ -232,7 +236,7 @@
   const saveMem = () => localStorage.setItem(LS_MEM, JSON.stringify(mem));
   // A saved plan from an older version is replaced by the new default, and slot assignments are redone.
   const storedPlanVersion = (() => { try { return JSON.parse(localStorage.getItem(LS_KEY) || '{}').planVersion; } catch { return undefined; } })();
-  if (storedPlanVersion !== PLAN_VERSION) { cfg.plan = structuredClone(DEFAULT_PLAN); cfg.planVersion = PLAN_VERSION; cfg.huntMode = DEFAULTS.huntMode; mem.planOf = {}; saveCfg(); saveMem(); }
+  if (storedPlanVersion !== PLAN_VERSION) { cfg.plan = structuredClone(DEFAULT_PLAN); cfg.planVersion = PLAN_VERSION; delete cfg.sageSeat; cfg.huntMode = DEFAULTS.huntMode; mem.planOf = {}; saveCfg(); saveMem(); }
   if (!cfg.modeAutoSeen) { cfg.modeAutoSeen = true; cfg.huntMode = 'auto'; saveCfg(); } // v1.7: measured switching replaces the fixed mode once
 
   // ----------------------------------------------------------------- log ---
@@ -430,7 +434,16 @@
   const altsOn = () => cfg.features.alts && cfg.features.lineup && !!mem.altsFrom && Date.now() >= mem.altsFrom;
   const planList = () => (altsOn() ? cfg.plan.concat(ALTS) : cfg.plan);
   const isAlt = (m) => mem.planOf[m.id] === undefined || mem.planOf[m.id] >= cfg.plan.length;
+  function sageSwap() {
+    const i = cfg.plan.findIndex((pl) => pl.second === 'hunter'), p = party();
+    if (cfg.sageSeat || i < 0 || !cfg.features.lineup || !cfg.features.create || p.slots < cfg.plan.length) return;
+    if (!cfg.plan.every((_, k) => p.members.some((m) => mem.planOf[m.id] === k && m.level >= MAX_BASE))) return;
+    cfg.plan[i] = structuredClone(SAGE); cfg.sageSeat = true; saveCfg(); delete mem.altsFrom;
+    for (const id of Object.keys(mem.planOf)) if (mem.planOf[id] === i || mem.planOf[id] >= cfg.plan.length) delete mem.planOf[id];
+    assignPlan(); saveMem(); log('party: the whole plan is Lv 99: a Sage now takes the Hunter\'s seat (more kills than a reborn Hunter)');
+  }
   function altsWatch() {
+    sageSwap();
     const p = party(), core = cfg.plan.map((_, i) => p.members.find((m) => mem.planOf[m.id] === i));
     const was = mem.altsFrom, full = p.slots >= cfg.plan.length && core.every((m) => m && m.level >= MAX_BASE && (!cfg.features.rebirth || m.renascido));
     if (!full) delete mem.altsFrom;
@@ -515,7 +528,7 @@
     } else tutorialSeen = 0;
   }
 
-  let lastTurnIn = 0;
+  let lastTurnIn = 0, questLines = []; // questLines: the objectives as the quest window last showed them
   // 2. Quests: tracker buttons (turn in trial / request / daily, claim), then the quest list.
   async function taskQuests() {
     for (const b of $$('.missao-no-canto-botao')) {
@@ -543,10 +556,16 @@
         if (party().zeny < z0) { spent += z0 - party().zeny; log(`quests: swapped a daily no map can finish in 3 h (${fmtN(z0 - party().zeny)} z against ${fmtN(w.pay)} z pay)`); }
       }
     }
-    if (await tab(/^(pass|passe)\b/i)) await claim();
+    if (await tab(/^passe?\d*$/i)) await claim(); // the badge count is part of the text: "Pass4"
     // Attendance: today's cell is a button only until it is claimed, so once a day; it costs nothing.
     if (await tab(/^(attendance|presen[çc]a)/i) && click($('button.presenca-casa.hoje'))) { await sleep(300); if (!$('button.presenca-casa.hoje')) log('quests: attendance claimed'); }
     await tab(/^(quests|miss[õo]es)/i); await claim();
+    questLines = objectives();
+    // Windows up to 900 px wide have no tracker cards: finished class trials and requests are turned in here. Never the Valkyrie's (see above).
+    for (let i = 0; i < 6; i++) {
+      const b = $$('.provas .prova.pronta .prova-botao').find((q) => visible(q) && !q.closest('.prova').querySelector('img[src*="4_f_valkyrie"]')); if (!b) break;
+      click(b); lastTurnIn = Date.now(); n++; log('quests: ' + b.textContent.trim()); await sleep(400); await taskPopups(); await sleep(300);
+    }
     // NPC requests (unlock forge/tower/slots...): talk to start them when offered
     for (const b of $$('button')) { const t = b.textContent.trim().toLowerCase(); if (visible(b) && (t === 'falar' || t === 'talk')) { click(b); n++; await sleep(300); await taskPopups(); } }
     if (n) log('quests: ' + n + ' started/claimed');
@@ -879,12 +898,12 @@
         const job = (line && line.primeira) || (pl && pl.first) || 'swordsman';
         const build = pl && pl.b1;
         const e = firstProps('onEscolher', (pp) => pp.character && pp.character.id === m.id) || firstProps('onChangeJob');
-        if (e) { (e.onEscolher || e.onChangeJob)(job, build, true); log(`job: ${m.name} ${line ? 'becomes ' + job + ' again (reborn, no trial)' : 'starts the ' + job + ' trial'}`); }
+        if (e) { (e.onEscolher || e.onChangeJob)(job, build, true); log(`job: ${m.name} ${line ? 'becomes ' + job + ' again (reborn, no trial)' : 'starts the ' + job + ' trial'}`); lastRun.questWindow = 0; }
         else log('job: job list not ready for ' + m.name + ' (skill points unspent?)');
       } else if (secReady) {
         const line = m.linhagemDoRenascido, job = (line && line.segunda) || (pl && pl.second) || null;
         const a = firstProps('onAdvance');
-        if (a && job) { a.onAdvance(job); log(`job: ${m.name} ${line ? 'becomes ' + job + ' again (reborn, no trial)' : 'starts the ' + job + ' trial'}`); }
+        if (a && job) { a.onAdvance(job); log(`job: ${m.name} ${line ? 'becomes ' + job + ' again (reborn, no trial)' : 'starts the ' + job + ' trial'}`); lastRun.questWindow = 0; }
       } else if (rebirthReady) {
         const r = firstProps('onComecarProva', (pp) => pp.character && pp.character.id === m.id); // it acts on the character shown
         if (r) { r.onComecarProva(); log(`rebirth: ${m.name} (${m.jobId} ${m.level}/${m.jobLevel}) starts the trial: one MVP of level ${TRIAL_LV}+ to kill`); }
@@ -1071,9 +1090,10 @@
     const p = party(), field = fieldMembers(), top = Math.max(...p.members.map((m) => m.level));
     const planned = p.members.filter((m) => planOfPeek(m) && !isAlt(m));
     if (p.members.some(onTrial) || planned.some(climbing) || field.some((m) => top - m.level >= cfg.catchUpGap)) return null;
+    const rank = (m) => (m.jobId === 'knight' ? -1 : mem.planOf[m.id]); // the Knight gains by far the most (P8-sage-or-rebirth.md)
     const waiting = planned.filter((m) => !m.renascido), others = waiting.some((m) => !isCore(planOfPeek(m)));
     return waiting.filter((m) => m.jobId === planOfPeek(m).second && m.level >= MAX_BASE && m.jobLevel >= 50 && field.some((f) => f.id === m.id) && !(others && isCore(planOfPeek(m))))
-      .sort((a, b) => mem.planOf[a.id] - mem.planOf[b.id])[0] || null;
+      .sort((a, b) => rank(a) - rank(b))[0] || null;
   }
   async function taskRebirth() {
     if (!cfg.features.rebirth || anyModalOpen() || userBusy() || $('.npc-fundo')) return;
@@ -2667,7 +2687,8 @@
     mem.trialVisited = mem.trialVisited || {};
     // The tracker lists dailies too, without an id: same target and progress. dailyPick places those (fastest map).
     const daily = ((party().diarias || {}).lista || []).filter((d) => !d.entregue && DAILY_MAP.includes(d.tipo)).map((d) => [d.alvo, dailyHave(d)]);
-    for (const o of objectives()) {
+    const seen = objectives(), lines = seen.length || !party().members.some((m) => m.prova) ? seen : questLines; // no tracker in a narrow window
+    for (const o of lines) {
       if (o.anyMap || daily.some(([goal, have]) => goal === o.goal && Math.abs(have - o.have) <= 5)) continue; // kills land between the two reads
       const ok = eligible.filter((r) => o.salas.includes(r.id));
       if (!ok.length) continue;

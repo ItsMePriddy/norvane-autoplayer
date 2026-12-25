@@ -27,7 +27,7 @@ Exp-tagged maps win, up to about 14 levels above the alt. The carriers' gear was
 One alt at a time in the last plan seat (Knight), it leads until 99, map from `carryPace`. First the furthest existing extra character,
 then missing ones of `ALTS` are created. Gear comes from the shared bag as for any newcomer. Checks: `simalts.js`; L2: `l2/alts.js`.
 
-**Rebirth (switch off, the player decides).** After 99 and full gear. One at a time: only one can lead. Order in the script: Hunter,
-Wizards, Knight, then Crusader and Priest, who keep the others alive. Per character 1.285M zeny (about 20 min of income) and 19-35 h.
+**Rebirth (switch off, the player decides).** After 99 and full gear. One at a time: only one can lead. Order in the script: Knight first
+(since v1.26.0, note P8), then Hunter's seat and Wizards, then Crusader and Priest, who keep the others alive. Per character 1.285M zeny (about 20 min of income) and 19-35 h.
 
-**Open.** Gain of the transcendent classes in party exp is not measured.
+**Open.** Gain of the transcendent classes: measured in P8-sage-or-rebirth.
