@@ -35,5 +35,5 @@ every Novice at Job 10, so its choice at Lv 45 never comes up.
 Storage has no "collect all" since 1.2.2 (drops go straight to the bag): the script no longer opens it.
 L2: `l2/arena-probe.js`, `c-pets.js`; suites `simarena.js`, `simtower.js`.
 
-**Open questions.** Fights themselves need an account, so L2 only shows the Arena opening. Wide windows: skills and potions cannot open
-the combat window (since game 1.1; the shortcut bar's `onOpenConfig(id)` opens it).
+**Open questions.** Fights themselves need an account, so L2 only shows the Arena opening.
+Wide windows, fixed in v1.26.3: the shortcut bar's `onOpenConfig('ataque')` opens the combat window for the selected character.

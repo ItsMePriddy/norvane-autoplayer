@@ -78,7 +78,8 @@ Goal: Lv 99, full gear, then rebirth, as fast as possible; then alts to fill the
 - [x] Narrow window: finished class trials and requests are turned in from the quest window (v1.26.0)
 - [x] Game 1.1.0 to 1.2.2: `coverage.js` finds the window code again, 0 gaps on 1.2.0 and 1.2.2; pets and Super Novice measured and left out (v1.26.2, note P9-pets-super-novice)
 - [x] Arena menu not found in a narrow window: its tab is hidden while another bottom tab is open. Wide windows lost the menu with game 1.2.1. Both fixed (v1.26.2, L2; a fight on L1 not seen yet)
-- [ ] Wide windows (over 900 px): skills and potions cannot open the combat window since game 1.1 (L2, note P9)
+- [x] Wide windows (over 900 px): skills, boss settings and potions open the combat window again, by the shortcut bar (v1.26.3, L2 at 1400, 1000 and 863 px, `simcombat.js`)
+- [x] Game 1.2.3: throw maps away, open a chosen number of set boxes, open a box onto a piece in fusion. Nothing the script uses changed; coverage 0 gaps (v1.26.3)
 
 ## Ranked findings
 

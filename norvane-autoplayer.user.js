@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.26.2
+// @version      1.26.3
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.26.2';
+  const VERSION = '1.26.3';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -785,10 +785,15 @@
   }
   // The combat window of any member, benched too: the party bar of the main screen opens it on the named tab.
   // (Game 1.1 took this handler out of the party window.)
-  function openCombat(id) {
+  // Windows over 900 px have no such bar: there the shortcut bar opens it for the selected character. It stays mounted while hidden.
+  async function openCombat(id) {
     const bar = firstProps('onOpenRotacao', (p) => p.onAlternarPasso);
-    if (bar) bar.onOpenRotacao(id, 'ataque');
-    return !!bar;
+    if (bar) { bar.onOpenRotacao(id, 'ataque'); return true; }
+    const prev = party().activeId;
+    const own = await selectMember(id) && await waitFor(() => firstProps('onOpenConfig', (p) => p.character && p.character.id === id), 1500);
+    if (own) own.onOpenConfig('ataque');
+    else if (prev && prev !== id) await selectMember(prev);
+    return !!own;
   }
   async function taskSkills() {
     if (!due('skills', 60000) || anyModalOpen() || userBusy()) return;
@@ -801,8 +806,8 @@
       if ((mem.skillsTried[tryKey] || 0) > Date.now() - 30 * 60000) continue;
       mem.skillsTried[tryKey] = Date.now(); saveMem();
       const prevActive = p.activeId;
-      if (!openCombat(m.id)) { await closeModals(); await selectMember(m.id); const ab = firstProps('onAbrirRotacao'); if (ab) ab.onAbrirRotacao(); }
-      let w = await waitFor(() => firstProps('onSetSupportSlot') || firstProps('onSetStep'), 1500);
+      const pw = await openCombat(m.id);
+      const w = pw && await waitFor(() => firstProps('onSetSupportSlot') || firstProps('onSetStep'), 1500);
       if (!w) { log('skills: combat window did not open'); await closeModals(); return; }
       if (w.aba && w.aba !== 'cacada' && w.onAbaChange) { w.onAbaChange('cacada'); await sleep(250); }
       const jb = w.job || {}; const basic = (jb.skills || []).find((k) => (k.kind === 'damage' || k.kind === 'damage_aoe') && k.maxLevel === undefined && !(k.spCost > 0));
@@ -859,7 +864,7 @@
     for (const m0 of ms) {
       const now = () => party().members.find((x) => x.id === m0.id) || m0; if (!bossProfileDiff(now())) continue;
       if (!n) await closeModals();
-      const pw = openCombat(m0.id);
+      const pw = await openCombat(m0.id);
       const W = () => firstProps('onPerfilChefeChange', (p) => p.character && p.character.id === m0.id);
       if (!pw || !(await waitFor(W, 2500))) { log('boss: combat window did not open for the boss settings'); break; }
       W().onAbaChange('chefe'); await waitFor(() => W() && W().aba === 'chefe', 1500);
@@ -1809,7 +1814,7 @@
       if (want === ((m.autoPotion || {}).hpPotionId || null)) want = undefined;
       if (want === undefined && !sp) continue;
       const prev = party().activeId; const spNow0 = spNow(m);
-      const pw = openCombat(m.id);
+      const pw = await openCombat(m.id);
       const w = pw && await waitFor(() => firstProps('onAutoPotionChange', (p) => p.character && p.character.id === m.id), 2500);
       if (!w) { log('potions: combat window did not open'); await closeModals(); return; }
       if (w.aba && w.aba !== 'cacada' && w.onAbaChange) { w.onAbaChange('cacada'); await sleep(250); }

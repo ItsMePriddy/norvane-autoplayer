@@ -68,6 +68,7 @@ late talent.
 | [x] | **Relics** | feature `relics`: damage lines, class pieces (record 50), skill pieces (80), refine | `reliquias` `criarReliquia` `refinarReliquia` `trocarConjuntoDeReliquias` |
 | [x] | Treasure Maps | | `mapas_do_tesouro` `abrirMapaAntigo` `guardarMapaAntigo` |
 | [-] | Reroll a Treasure Map's rules | 10 armor fragments a reroll, about two chests' worth; the forge needs those for the 10-piece bonus | `resortearRegrasDoMapa` `resortearAteARegra` |
+| [-] | Throw a Treasure Map away (game 1.2.3) | the script runs the stored maps one by one, and every run pays; a thrown one is gone for nothing | `onJogarFora` |
 | [-] | Map Domain | measured: loses exp and zeny, and an Echo's win counting since 1.2.0 does not change that | `dominio` `conquistarMapa` `subirNivelDaGuilda` |
 | [x] | Champions | hunted when met | `guardarCampeoes` |
 | [x] | Offline hunting | uses the last map | `offline` `iniciarCatchUpOffline` `gastarContratoOffline` |
@@ -111,7 +112,7 @@ Player's own (chat, looks, names, saves, favorites, what happens on return): `on
 `onTravarCostume` `onTrocarDeSave`
 
 Window plumbing: `onAba` `onAbrir` `onAbrirBicho` `onAbrirCampeao` `onAbrirFila` `onAbrirMissoes` `onAbrirOffline`
-`onAbrirRanking` `onAcao` `onAdd` `onAplicar` `onBlur` `onChange` `onClick` `onClose` `onConcluir` `onConfirmar`
+`onAbrirRanking` `onAbrirRotacao` `onAcao` `onAdd` `onAplicar` `onBlur` `onChange` `onClick` `onClose` `onConcluir` `onConfirmar`
 `onContextMenu` `onCriar` `onDetalhesChange` `onDoubleClick` `onDragEnd` `onDragOver` `onDragStart` `onDrop` `onEntrou`
 `onError` `onFalar` `onFalarPedido` `onFechar` `onFila` `onFim` `onFocarSlot` `onFocus` `onIniciar` `onIr` `onIrPara`
 `onKeyDown` `onLimparFiltro` `onMouseEnter` `onMouseLeave` `onMove` `onMover` `onMudar` `onOpenClasse` `onOpenConfig`
