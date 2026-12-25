@@ -74,7 +74,7 @@ Goal: Lv 99, full gear, then rebirth, as fast as possible; then alts to fill the
 - [x] Final live run on v1.25.3, 12-23 14:45 to 18:08 watched: no page errors, levels 81-82 to 84-85, Forgotten Temple 1.6-1.79M exp/h, Windy Peak up to 2.04M, 5 new bosses beaten, no full wipe, 9 deaths. Coverage 0 gaps. Not seen live: the exit after a first full wipe (suite only), alts (from Lv 99), rebirth (switch off), the 18:57 Tower charge (the pane was closed)
 - [x] Game 1.0.16 and 1.0.17 (12-23, seen at 19:12): ranking and account reward changes only. All 2,024 engine exports are the same, coverage 0 gaps, 19 suites with 400 checks pass, v1.25.3 runs on the new page without errors (L2)
 - [x] Game 1.1.0 to 1.2.0 (12-24): skills and potions could no longer open the combat window; fixed (v1.25.4, L2 and L1)
-- [x] Sage or rebirth first, with all six at 99: a new Sage takes the Hunter's seat (+13 to +17% kills/h), rebirths come later (v1.26.0, note P8-sage-or-rebirth)
+- [x] Sage or rebirth first, with all six at 99: a new Sage takes the Hunter's seat (+13 to +17% kills/h), rebirths come later; map for the carried one from 38 new L2 runs (v1.26.1, note P8-sage-or-rebirth)
 - [x] Narrow window: finished class trials and requests are turned in from the quest window (v1.26.0)
 - [ ] Game 1.1.0+: `coverage.js` no longer finds the hunting-mode window code; pets and Super Novice are not decided yet
 - [ ] Arena menu not found in a narrow window on 12-25 (L1)

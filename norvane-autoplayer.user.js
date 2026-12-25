@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.26.0
+// @version      1.26.1
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.26.0';
+  const VERSION = '1.26.1';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -2741,10 +2741,10 @@
   // 10 levels of that character, where its exp is not cut (decoded: carried characters lose
   // 20-85% beyond 10 levels, while low-level multipliers make a near-level map worth 3-4x).
   // Carried by Lv 99 characters the killing speed is no limit, so the map with the most exp per kill after the level cut
-  // wins (docs/notes/P5-route.md, exp/h of the carried one in thousands). Not measured: like the others of its kind;
-  // Lv 70+ by what the party itself makes there against Drowned Grotto.
-  const CARRY_PACE = { room_marin: 520, room_steel: 400, room_ghoul: 700 };
-  const carryPace = (r, lv) => (CARRY_PACE[r.id] || (r.exp ? (r.lv > 70 ? 900 : 520) : 400)) * cutFor(lv, r.lv, MAX_BASE);
+  // wins. Exp/h of the carried one in thousands before the cut: a line through 38 L2 runs with full Lv 99 gear
+  // (docs/notes/P8-sage-or-rebirth.md); two maps measured clearly below it.
+  const CARRY_PACE = { room_harpy: 2150, room_butterfly: 2200 };
+  const carryPace = (r, lv) => (CARRY_PACE[r.id] || (r.exp ? 800 + 25 * r.lv : 1000 + 5 * r.lv)) * cutFor(lv, r.lv, MAX_BASE);
   function catchUpPick(rows, field) {
     if (!cfg.features.leader || field.length < 2) return null;
     const s = field.slice().sort((a, b) => a.level - b.level);
