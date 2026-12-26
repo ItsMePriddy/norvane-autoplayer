@@ -1,6 +1,6 @@
 # P9: pets and the Super Novice (12-25, game 1.2.2 code, party Lv 98-99)
 
-**Finding.** Neither deserves automation.
+**Finding.** Neither makes the party faster. Both are in the script since v1.27.0 because the player asked: pets on, Super Novice off.
 
 **Evidence (L2, the player's own gear, Blood Garden, Spread, 2.5 min a round, thousand kills/h).**
 
@@ -25,9 +25,10 @@ The Super Novices had no relics, the Hunter and the Sage did. Two rounds a seat:
 from nest guardians on the hunt (about one in 12 h), hatch alone after 40k kills, one at a time. An order at the tamer (20k kills of
 a race) and the two challenges (100k Brutes, Tower 50) must be claimed by hand.
 
-**Decision.** Pets: left to the player (a tie changes nothing). Worth one visit by hand: give the stored pets to hunting characters,
-Poring's drop bonus first; levels then grow alone. Look again if the game raises the 2%. Super Novice: not in the plan; the script turns
-every Novice at Job 10, so its choice at Lv 45 never comes up.
+**Decision.** Pets (`taskPets`): one window visit when there is something to do. Stored pets go to hunting characters, exp and drop
+once each, else damage / magic / HP by role, orders for kinds whose bonus is still locked, both challenges. A bonus the player picks
+stays; no pet is ever released; no map is chosen for pets. Super Novice (switch `superNovice`, off): the first extra character once
+the plan is Lv 99 and geared; stays a Novice to Lv 45, then the trial (100 kills on Wolf Plains) and the Magic build. Suite `simpets.js`; L2 `l2/pets-probe.js`.
 
 **Script change (v1.26.2), found on the way.** The "menu was not found" line had two causes, both reproduced on L2:
 * Narrow: the town tabs are hidden while the bar at the bottom shows party, inventory or earnings; the script only took visible ones.

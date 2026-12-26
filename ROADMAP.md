@@ -77,6 +77,7 @@ Goal: Lv 99, full gear, then rebirth, as fast as possible; then alts to fill the
 - [x] Sage or rebirth first, with all six at 99: a new Sage takes the Hunter's seat (+13 to +17% kills/h), rebirths come later; map for the carried one from 38 new L2 runs (v1.26.1, note P8-sage-or-rebirth)
 - [x] Narrow window: finished class trials and requests are turned in from the quest window (v1.26.0)
 - [x] Game 1.1.0 to 1.2.2: `coverage.js` finds the window code again, 0 gaps on 1.2.0 and 1.2.2; pets and Super Novice measured and left out (v1.26.2, note P9-pets-super-novice)
+- [x] Asked for by the player: pets handed out, bonuses, tamer and challenges; Super Novice as a switch, off by default; Tower relics for the Sage's and Professor's skills; a new browser keeps the Sage in the Hunter's seat; no shield forged for a two-handed weapon (v1.27.0, note P9-pets-super-novice)
 - [x] Arena menu not found in a narrow window: its tab is hidden while another bottom tab is open. Wide windows lost the menu with game 1.2.1. Both fixed (v1.26.2, L2; a fight on L1 not seen yet)
 - [x] Wide windows (over 900 px): skills, boss settings and potions open the combat window again, by the shortcut bar (v1.26.3, L2 at 1400, 1000 and 863 px, `simcombat.js`)
 - [x] Game 1.2.3: throw maps away, open a chosen number of set boxes, open a box onto a piece in fusion. Nothing the script uses changed; coverage 0 gaps (v1.26.3)

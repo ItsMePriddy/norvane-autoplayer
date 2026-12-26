@@ -43,6 +43,8 @@ Console helpers (F12): `NVA.talentPlan()`, `NVA.mercWants()`, `NVA.partyWants()`
 | create | Fills a free party slot with a new character (the plan decides its class at Job 10). |
 | leader | When the level gap in the field is ≥ 15, makes the lowest character leader (gets 65% of exp); back to even split when the gap is < 5. In between, the lead passes to the new lowest once the leader is 3+ levels above them. |
 | huntMode | Sets the hunting mode from Settings (default **Together**) once 3+ characters hunt. |
+| pets | Gives stored pets to hunting characters, picks their (free) bonuses, takes eggs from the tamer and the challenges. A bonus you pick stays; a pet is never released. |
+| superNovice | Off by default. Levels a Super Novice as the first extra character after the plan is Lv 99 and geared. |
 | map | Picks the map (below). Never interrupts Tower or boss fights. |
 
 Stops driving the UI for 20 s whenever you click or type, so you can play alongside it.

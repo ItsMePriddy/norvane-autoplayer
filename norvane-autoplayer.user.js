@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.26.3
+// @version      1.27.0
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.26.3';
+  const VERSION = '1.27.0';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -82,7 +82,7 @@
 
   // Which gear line each job wears (map sets drop per line).
   const LINE_OF = {
-    novice: 'novice',
+    novice: 'novice', super_novice: 'novice',
     swordsman: 'guardian', knight: 'guardian', crusader: 'guardian',
     mage: 'arcane', wizard: 'arcane', sage: 'arcane',
     archer: 'ranger', hunter: 'ranger', bard: 'ranger', dancer: 'ranger',
@@ -117,10 +117,12 @@
     novice: [10,18,28,40,91,151,205,268,340,999],
     first: [60,130,260,460,780,1060,1300,1560,1910,2290,2680,2990,3340,3740,4360,4970,5530,6120,6700,8090,8920,9970,11080,12690,14440,15850,17400,19220,21060,22870,24910,26840,29080,31320,33300,37110,40500,43570,46180,53510,57200,60310,65690,70090,72130,77540,83320,90120,97180,99999],
     second: [2500,4200,7000,10300,15900,18900,20900,22600,24900,28800,31500,32000,33300,35100,40500,44100,46300,48500,50700,56000,59400,63500,68100,75000,85700,90500,96600,102600,108600,119700,126000,132300,138600,146100,157500,170600,180400,190300,196800,214900,225200,232000,245700,255900,279300,294000,308700,327000,345400,999999],
+    super_novice: null, // filled in below: 1-48 as a first class, then its own
     novice_high: [11,20,31,44,100,166,226,295,374,999],
     first_high: [100,200,350,550,800,1100,1450,1850,2300,2800,3350,3950,4600,5300,6050,6850,7700,8600,9550,10550,11600,12700,13850,15050,16300,17600,18950,20350,21800,23300,24850,26450,28100,29800,31550,33350,35200,37100,39050,41050,43100,45200,47350,49550,51800,54100,56450,58850,61300,99999],
     trans: [1354,1624,1949,2339,2807,3368,4042,4850,5820,6984,8381,10057,12069,14483,17379,20855,25026,30031,36037,43245,51894,55163,58638,62333,66260,70434,74871,79588,84602,89932,95598,101620,108023,114828,122062,129752,137926,146616,155853,165671,176109,187203,198997,211534,224861,239027,254086,270093,287109,305197,324424,344863,366589,389684,414234,440331,468072,497561,528907,562228,597649,635300,675324,717870,763096,811171,862274,916598,974343,999999],
   };
+  JOB_EXP.super_novice = JOB_EXP.first.slice(0, 48).concat([99132,109045,119950,131945,145139,159653,175618,193180,212498,233748,257123,282835,311119,342231,376454,414099,455509,501060,551166,606282,617195,628305,639614,651127,662848,674779,686925,699290,711877,724691,737735,751014,764533,778294,792303,806565,821083,835863,850908,866224,881817,897689,913848,930297,947042,964089,981443,999109,1017092,1035400,9999999]);
   const MAX_BASE = 99;
   // Rebirth class of each job (the game switches to these exp tables after rebirth).
   const REBIRTH = { novice: 'novice_high', swordsman: 'swordsman_high', mage: 'mage_high', archer: 'archer_high', acolyte: 'acolyte_high', merchant: 'merchant_high', thief: 'thief_high', knight: 'lord_knight', wizard: 'high_wizard', hunter: 'sniper', priest: 'high_priest', blacksmith: 'whitesmith', assassin: 'assassin_cross', crusader: 'paladin', sage: 'professor', bard: 'clown', dancer: 'gypsy', monk: 'champion', alchemist: 'creator', rogue: 'stalker' };
@@ -168,6 +170,12 @@
     { first: 'swordsman', second: 'crusader', b1: 'swordsman_vit', b2: 'crusader_b', bT: 'paladin', role: 'extra: second tank' },
   ];
 
+  // Switch "superNovice", off by default: a Novice that stays one until Lv 45 and then becomes a Super Novice (trial: 100 kills on Wolf Plains; no rebirth,
+  // Job 99). Measured weaker than every seat it could take (docs/notes/P9-pets-super-novice.md), so it is only ever an extra. Last in the
+  // list: the seats the script remembers are positions in it.
+  const SUPER_LV = 45;
+  const SUPER = { first: 'novice', second: 'super_novice', b1: 'novice_inicio', b2: 'super_novice_magia', bT: null, role: 'extra: stays a Novice, +15% damage per other class line in the field' };
+
   // Once the whole plan is Lv 99 a new Sage takes the Hunter's seat for good; the Hunter waits on the bench. Measured with the
   // player's own party (docs/notes/P8-sage-or-rebirth.md): +13 to +17% kills/h, already from Lv 70 on, against +3% for a reborn Hunter.
   const SAGE = { first: 'mage', second: 'sage', b1: 'mage_firewall', b2: 'sage_alt', bT: 'professor', role: 'bolts, and elements for the fighters\' weapons' };
@@ -197,6 +205,8 @@
       collect: true,     // patch gifts, and boxes in the bag
       map: true,         // pick and switch hunting maps
       create: true,      // create the plan's missing characters
+      superNovice: false, // level a Super Novice as the first extra character
+      pets: true,        // hand out pets, choose their bonuses, tamer orders and challenges
       alts: true,        // once the plan is Lv 99 and geared: level extra characters one at a time
       lineup: true,      // field = plan characters by priority; others go to the bench when a plan character needs the seat
       leader: true,      // a character far behind leads (65% exp) and the party hunts its best leveling map
@@ -432,15 +442,18 @@
   // The six of the plan first: the alts only join the list once all of them are Lv 99 (reborn too, when that is on) and
   // their gear has stayed complete for 30 min. A rebirth or a new gear tier before that starts the wait again.
   const altsOn = () => cfg.features.alts && cfg.features.lineup && !!mem.altsFrom && Date.now() >= mem.altsFrom;
-  const planList = () => (altsOn() ? cfg.plan.concat(ALTS) : cfg.plan);
+  const planList = () => (altsOn() ? cfg.plan.concat(ALTS, cfg.features.superNovice || party().members.some((m) => m.jobId === 'super_novice') ? [SUPER] : []) : cfg.plan);
   const isAlt = (m) => mem.planOf[m.id] === undefined || mem.planOf[m.id] >= cfg.plan.length;
   function sageSwap() {
     const i = cfg.plan.findIndex((pl) => pl.second === 'hunter'), p = party();
-    if (cfg.sageSeat || i < 0 || !cfg.features.lineup || !cfg.features.create || p.slots < cfg.plan.length) return;
-    if (!cfg.plan.every((_, k) => p.members.some((m) => mem.planOf[m.id] === k && m.level >= MAX_BASE))) return;
+    if (cfg.sageSeat || i < 0 || !cfg.features.lineup || p.slots < cfg.plan.length) return;
+    // Settings live in the browser. In a new one the plan still names the Hunter while a finished Sage is already there: the seat stays the Sage's.
+    const there = p.members.some((m) => (m.jobId === 'sage' || (m.linhagemDoRenascido || {}).segunda === 'sage') && (m.renascido || m.level >= MAX_BASE));
+    if (!there && !cfg.features.create) return;
+    if (!there && !cfg.plan.every((_, k) => p.members.some((m) => mem.planOf[m.id] === k && m.level >= MAX_BASE))) return;
     cfg.plan[i] = structuredClone(SAGE); cfg.sageSeat = true; saveCfg(); delete mem.altsFrom;
     for (const id of Object.keys(mem.planOf)) if (mem.planOf[id] === i || mem.planOf[id] >= cfg.plan.length) delete mem.planOf[id];
-    assignPlan(); saveMem(); log('party: the whole plan is Lv 99: a Sage now takes the Hunter\'s seat (more kills than a reborn Hunter)');
+    assignPlan(); saveMem(); log(there ? 'party: the Sage keeps the Hunter\'s seat' : 'party: the whole plan is Lv 99: a Sage now takes the Hunter\'s seat (more kills than a reborn Hunter)');
   }
   function altsWatch() {
     sageSwap();
@@ -455,6 +468,9 @@
   // The next one to level: whoever is furthest along, then the first one still to be created. null: nobody.
   function altNext(slots, canCreate) {
     if (!altsOn()) return null;
+    const sn = cfg.features.superNovice ? slots.find((s) => s.pl === SUPER) : null; // switched on: it goes first
+    if (sn && !sn.m && canCreate) return 'new';
+    if (sn && sn.m && sn.m.level < MAX_BASE) return sn.m;
     const m = party().members.filter((x) => isAlt(x) && x.level < MAX_BASE).sort((a, b) => b.level - a.level || b.exp - a.exp)[0];
     return m || (canCreate && slots.some((s) => !s.m) ? 'new' : null);
   }
@@ -472,9 +488,10 @@
       if (c) { mem.planOf[c.id] = i; used.add(i); changed = true; }
     });
     fill((m, pl) => m.jobId === pl.second || (m.renascido && (m.linhagemDoRenascido || {}).segunda === pl.second));
-    fill((m, pl) => m.jobId === pl.first);
+    fill((m, pl) => pl !== SUPER && m.jobId === pl.first);
     fill((m, pl) => m.jobId !== 'novice' && firstJobOf(m.jobId) === pl.first);
-    fill((m) => m.jobId === 'novice');
+    if (cfg.features.superNovice) fill((m, pl) => pl === SUPER && m.jobId === 'novice'); // the one just created for it
+    fill((m, pl) => pl !== SUPER && m.jobId === 'novice');
     if (changed) saveMem();
   }
   function planFor(m) {
@@ -890,7 +907,7 @@
     for (const m of party().members) {
       if (m.prova) continue; // trial running: map picker + turn-in handle it
       const pl = planFor(m);
-      const novReady = m.jobId === 'novice' && m.jobLevel >= 10;
+      const novReady = m.jobId === 'novice' && m.jobLevel >= 10 && !(pl === SUPER && m.level < SUPER_LV);
       const secReady = FIRST_JOBS.includes(m.jobId) && m.jobLevel >= 50;
       const rebirthReady = cfg.features.rebirth && (rebirthNext() || {}).id === m.id;
       if (!novReady && !secReady && !rebirthReady) continue;
@@ -900,10 +917,10 @@
       await sleep(400);
       if (novReady) {
         const line = m.linhagemDoRenascido; // reborn: the same line again, and the game asks for no trial
-        const job = (line && line.primeira) || (pl && pl.first) || 'swordsman';
-        const build = pl && pl.b1;
+        const stays = pl === SUPER, job = (line && line.primeira) || (stays ? pl.second : pl && pl.first) || 'swordsman';
+        const build = pl && (stays ? pl.b2 : pl.b1);
         const e = firstProps('onEscolher', (pp) => pp.character && pp.character.id === m.id) || firstProps('onChangeJob');
-        if (e) { (e.onEscolher || e.onChangeJob)(job, build, true); log(`job: ${m.name} ${line ? 'becomes ' + job + ' again (reborn, no trial)' : 'starts the ' + job + ' trial'}`); lastRun.questWindow = 0; }
+        if (e) { (e.onEscolher || e.onChangeJob)(job, build, true); log(`job: ${m.name} ${line ? 'becomes ' + job + ' again (reborn, no trial)' : 'starts the ' + title(job) + ' trial'}`); lastRun.questWindow = 0; }
         else log('job: job list not ready for ' + m.name + ' (skill points unspent?)');
       } else if (secReady) {
         const line = m.linhagemDoRenascido, job = (line && line.segunda) || (pl && pl.second) || null;
@@ -1296,7 +1313,7 @@
   const setOf = (id) => { const m = /^set_([a-z]+)_([a-z]+)_(.+)$/.exec(id || ''); return m && { fam: FAMILIES.indexOf(m[1]), line: m[2], slot: m[3] }; };
   // Swordsmen count too: with SP potions the tank deals 20% of the damage at Lv 38, and Crusader + Knight 60% at Lv 62.
   const isDealer = (m) => !['acolyte', 'priest', 'high_priest', 'novice'].includes(m.jobId);
-  const isCaster = (m) => ['arcane', 'devout'].includes(lineOf(m));
+  const isCaster = (m) => ['arcane', 'devout'].includes(lineOf(m)) || /^super_novice_(magia|suporte)$/.test(m.buildId || '');
   const shards = (weapon) => { const b = party().bancada || {}; return (weapon ? b.fragmentosDeArma : b.fragmentos) || 0; };
   const wornIn = (m, slot) => { const id = (m.equipped || {})[slot]; return id ? (m.equipmentInventory || []).find((e) => e.instanceId === id) : null; };
   const PCT = (caster) => (caster ? 'weapon_matk_percent' : 'weapon_atk_percent');
@@ -1388,7 +1405,8 @@
       }
       let fam = top; while (fam > 0 && !(fits(pieceId(fam, line, 'armor'), m) && craftable(fam, line))) fam--;
       if (fam < top - 1 || fam < 1) continue; // about to be replaced
-      for (const slot of SET_SLOTS.filter((q) => q !== 'weapon')) {
+      const held = wornIn(m, 'weapon'), bothHands = !!(held && (D.items[held.itemId] || {}).twoHanded); // no hand left for a shield
+      for (const slot of SET_SLOTS.filter((q) => q !== 'weapon' && !(q === 'shield' && bothHands))) {
         const id = pieceId(fam, line, slot), w = setOf((wornIn(m, slot) || {}).itemId);
         if (!fits(id, m) || refused(id) || ((mem.forgeMade || {})[m.id + ':' + id] || 0) > Date.now() - 3 * 86400e3 || (w && !eluFree) || (w && w.fam >= fam) || p.equipmentInventory.concat(m.equipmentInventory || []).some((e) => e.itemId === id)) continue;
         out.craft.push({ id, m, weapon: false, n: CRAFT_ARMOR[fam], score: 1 + (isDealer(m) ? 1 : 0), val: (w ? 0.15 : 0.5) * (isDealer(m) ? 1.3 : 1) / CRAFT_ARMOR[fam] });
@@ -1674,7 +1692,7 @@
   // current gear. One of each other card goes to the album (rewards; can be taken out again), and once a card
   // is in the album its spare copies recycle for 10k zeny (monster up to Lv 40), 20k (Lv 80) or 30k (bosses).
   const CARD_X3 = new Set('drops fabre lunatic mummy poring savage thief_bug_male worm_tail pupa eggring leaf_lunatic desert_wolf_babe roda_frog thief_bug condor spore dancing_dragon solider vocal mastering eclipse vagabond_wolf rideword chonchon'.split(' ').map((x) => x + '_card'));
-  const CARD_STATS = { guardian: { str: 1.5, vit: 1.5, agi: 0.5 }, ranger: { dex: 1.5, agi: 1 }, arcane: { int: 1.5, dex: 1 }, devout: { int: 1.5, vit: 1 }, merchant: { str: 1.5, dex: 1, agi: 1 }, shade: { str: 1, agi: 1.5 } };
+  const CARD_STATS = { guardian: { str: 1.5, vit: 1.5, agi: 0.5 }, ranger: { dex: 1.5, agi: 1 }, arcane: { int: 1.5, dex: 1 }, devout: { int: 1.5, vit: 1 }, merchant: { str: 1.5, dex: 1, agi: 1 }, shade: { str: 1, agi: 1.5 }, novice: { int: 1.5, dex: 1 } };
   // Effects the item table does not list (they sit in the game code): [who, worth].
   const CARD_EXTRA = { doppelganger_card: ['hit', 15], shecil_card: ['hit', 8], cruiser_card: ['hit', 4], rotar_zairo_card: ['hit', 4], dragon_tail_card: ['ranger', 15], harpy_card: ['arcane', 3], blood_butterfly_card: ['arcane', 12], phen_card: ['arcane', 4], drake_card: ['hit', 10], thanatos_card: ['hit', 25], baphomet_card: ['hit', 25], white_lady_card: ['devout', 12], horn_card: ['tank', 5], giant_octopus_card: ['tank', 12], hunter_fly_card: ['hit', 3], skeleton_card: ['hit', 2], farmiliar_card: ['hit', 1], requiem_card: ['hit', 3], osiris_card: ['tank', 20] };
   const CARD_MIN = 3, CARD_KEEP = 6; // worth a socket; worth keeping in the bag for a later socket
@@ -1782,7 +1800,7 @@
   // SP potions. Fighters with ~100 SP who spam Double Strafe or Arrow Shower drink a Blue Potion every few
   // seconds; that can cost more than the party's whole loot. Thrifty = no SP potions and no sitting: they cast
   // when SP allows and use the basic attack otherwise. Casters and healers are left alone (no SP, no use).
-  const SP_USERS = ['mage', 'wizard', 'sage', 'high_wizard', 'professor', 'acolyte', 'priest', 'high_priest', 'monk', 'champion'];
+  const SP_USERS = ['mage', 'wizard', 'sage', 'high_wizard', 'professor', 'acolyte', 'priest', 'high_priest', 'monk', 'champion', 'super_novice'];
   // SP potions nearly double the kills (game engine, Lv 37-49 party: 2,700/h without, 4,800/h with; 6,400/h in Spread),
   // so the bank pays for them: saving starts only under 4x the cash line, and ends at 8x.
   function spThrifty() {
@@ -1928,6 +1946,81 @@
       const got = h.onAbrirCaixa(id, n) || []; await sleep(150);
       if (got.length) log(`collect: opened ${got.length} ${((data() || { items: {} }).items[id] || {}).name || id}`);
     }
+  }
+
+  // ---- pets (decoded, game 1.1) ----
+  // One pet per character. Each pet kind unlocks one bonus, and any pet may carry any unlocked bonus; changing it is free. A bonus
+  // is worth 0.7 / 1.3 / 2% from 0 / 10k / 100k party kills with it worn, and that level belongs to the bonus, so nothing is lost by
+  // swapping. Exp and loot count once for the whole party, the rest only for the wearer. On L2 six pets were a tie (docs/notes/P9):
+  // this is housekeeping that costs one window now and then. Pets are never released and no map is chosen for them.
+  const PET_OF = { poring: 'lootPercent', moonlight_flower: 'expPercent', raydric: 'damagePercent', eremes_guile: 'damagePercent', deviruchi: 'matkPercent', cat_o_nine_tails: 'matkPercent', baphomet_jr: 'aspdPercent', zealotus: 'conjuracaoFixaPercent', golden_thief_bug: 'damageTakenPercent', alice: 'maxHpPercent', panda: 'maxHpPercent', loli_ruri: 'maxSpPercent', white_lady: 'healPercent', valkyrie_randgris: 'healPercent' };
+  const PET_RACE = { Plant: 'lootPercent', Brute: 'maxHpPercent', Insect: 'aspdPercent', Fish: 'maxSpPercent', Formless: 'damageTakenPercent', Demihuman: 'damagePercent', Demon: 'matkPercent', Undead: 'conjuracaoFixaPercent', Angel: 'healPercent', Dragon: 'expPercent' };
+  const PET_TEXT = { lootPercent: 'loot', expPercent: 'exp', damagePercent: 'damage', matkPercent: 'magic damage', aspdPercent: 'attack speed', conjuracaoFixaPercent: 'fixed cast', damageTakenPercent: 'damage taken', maxHpPercent: 'HP', maxSpPercent: 'SP', healPercent: 'healing' };
+  const PET_GROUP = ['expPercent', 'lootPercent'];
+  // What a wearer gains, best first. Everybody can use HP, so no unlocked pet stays without a use.
+  const PET_ROLE = { conjurador: { matkPercent: 5, conjuracaoFixaPercent: 4, maxSpPercent: 2, maxHpPercent: 1 }, fisico: { damagePercent: 5, aspdPercent: 4, maxHpPercent: 1 }, tank: { damageTakenPercent: 4, maxHpPercent: 3, damagePercent: 2 }, suporte: { healPercent: 3, maxSpPercent: 2, damageTakenPercent: 1.5, maxHpPercent: 1 } };
+  const PET_KILLS = 20000; // of its race, for one egg from the tamer
+  const PET_TASKS = { panda: (p) => raceKills('Brute') + (p.brutosOffline || 0) >= 100000, valkyrie_randgris: (p) => ((p.torre || {}).recorde || 0) >= 50 };
+  const petUnlocks = (id) => PET_OF[id] || PET_RACE[((data() || { monsters: {} }).monsters[id] || {}).race];
+  const petBonus = (pet) => pet.bonus || petUnlocks(pet.monstro);
+  function raceKills(race) {
+    const D = data(); return D ? Object.entries(party().mobKills || {}).reduce((a, [id, n]) => a + ((D.monsters[id] || {}).race === race ? +n || 0 : 0), 0) : 0;
+  }
+  function petPlan() {
+    const out = { claim: [], deliver: false, order: [], store: [], give: [], bonus: [] }, p = party(), D = data(); if (!D) return out;
+    const stored = p.pets || [], field = fieldMembers(), eggs = p.ovos || [], on = p.members.filter((m) => m.pet), inField = (m) => field.some((f) => f.id === m.id);
+    const open = new Set(stored.concat(on.map((m) => m.pet)).map((q) => petUnlocks(q.monstro)).filter(Boolean));
+    out.claim = Object.keys(PET_TASKS).filter((id) => !(p.desafiosDePet || []).includes(id) && PET_TASKS[id](p));
+    const o = p.encomenda; out.deliver = !!o && raceKills((D.monsters[o.pet] || {}).race) - (o.base || 0) >= PET_KILLS;
+    // The next order: a kind whose bonus is still locked, the more useful and the more often hunted its race the better; then any, up to
+    // one pet per seat. The tamer offers three kinds a week and refuses the others.
+    if (!o || out.deliver) {
+      const coming = new Set(eggs.map((e) => e.pet && petUnlocks(e.pet)).filter(Boolean).concat(o ? [petUnlocks(o.pet)] : [])), short = stored.length + on.length + eggs.length + (o ? 1 : 0) < p.slots;
+      const worth = (b) => (PET_GROUP.includes(b) ? 6 : Math.max(...field.map((m) => (PET_ROLE[roleOf(m)] || {})[b] || 0)));
+      out.order = Object.keys(PET_OF).filter((id) => D.monsters[id] && !PET_TASKS[id] && (short || !(open.has(PET_OF[id]) || coming.has(PET_OF[id]))))
+        .map((id) => ({ id, v: (open.has(PET_OF[id]) || coming.has(PET_OF[id]) ? 0.1 : 1) * worth(PET_OF[id]) * (0.1 + huntShare('race', D.monsters[id].race)) })).sort((a, b) => b.v - a.v).map((x) => x.id);
+    }
+    // Pets go to hunting characters: from storage first, then from the bench. Who gains most by its own bonus comes first.
+    const own = (m) => Object.entries(PET_ROLE[roleOf(m)] || {}).filter(([b]) => open.has(b)).sort((a, b) => b[1] - a[1])[0] || [null, 0];
+    const bare = field.filter((m) => !m.pet && m.jobId !== 'novice').sort((a, b) => own(b)[1] - own(a)[1]);
+    out.store = on.filter((m) => !inField(m)).slice(0, Math.max(0, bare.length - stored.length)); out.give = bare.slice(0, stored.length + out.store.length);
+    // The two party bonuses go to the wearers with the least use for one of their own; exp only while somebody can still use it.
+    const wear = field.filter((m) => m.pet).sort((a, b) => own(a)[1] - own(b)[1] || p.members.indexOf(a) - p.members.indexOf(b)), want = new Map(), set = mem.petSet || {};
+    const byHand = (m) => { const mine = set[m.id + ':' + m.pet.monstro]; return mine ? mine !== petBonus(m.pet) : !!m.pet.bonus; }; // chosen by the player: it stays
+    for (const m of wear) if (byHand(m)) want.set(m, petBonus(m.pet));
+    for (const b of PET_GROUP) {
+      if (!open.has(b) || [...want.values()].includes(b) || (b === 'expPercent' && !field.some((m) => m.level < MAX_BASE || isFinite(needJob(m))))) continue;
+      const m = wear.find((q) => !want.has(q)); if (m) want.set(m, b);
+    }
+    for (const m of wear) { if (!want.has(m) && own(m)[0]) want.set(m, own(m)[0]); if (want.has(m) && want.get(m) !== petBonus(m.pet)) out.bonus.push({ m, b: want.get(m) }); }
+    return out;
+  }
+  const petOrderDue = () => Date.now() >= (mem.petAsk || 0);
+  const petWork = (x) => x.claim.length || x.deliver || x.give.length || x.bonus.length || (x.order.length && petOrderDue());
+  async function openPets() {
+    let b = $('[data-guia=botao-pets]'); // in the "character" drawer; in narrow windows it is there but hidden, and still works
+    if (!b) { const d = $('[data-guia=personagem]'); click(d && (d.querySelector('button') || d)); b = await waitFor(() => $('[data-guia=botao-pets]'), 1200); }
+    return click(b) ? waitFor(() => firstProps('onDesafio', (p) => p.onEquipar && p.onAceitar), 2000) : null;
+  }
+  async function taskPets() {
+    if (anyModalOpen() || userBusy() || !due('pets', 5 * 60000)) return;
+    let x = petPlan(); if (!petWork(x)) return;
+    const w = await openPets(); if (!w) { await closeModals(); lastRun.pets = Date.now() + 55 * 60000; log('pets: the window did not open; next try in 1 h'); return; }
+    const name = (id) => (data().monsters[id] || {}).name || title(id), who = (id) => party().members.find((m) => m.id === id);
+    for (const id of x.claim) { w.onDesafio(id); await sleep(200); if ((party().desafiosDePet || []).includes(id)) log(`pets: challenge done, ${name(id)} egg`); }
+    if (x.deliver) { const o = party().encomenda.pet; w.onEntregar(); await sleep(200); if (!party().encomenda) { delete mem.petAsk; log(`pets: order done, ${name(o)} egg`); } }
+    if (x.order.length && petOrderDue() && !party().encomenda) {
+      for (const id of x.order) { w.onAceitar(id); await sleep(80); if (party().encomenda) break; }
+      const o = party().encomenda; mem.petAsk = o ? 0 : Date.now() + 12 * 3600e3; saveMem(); // the offers change once a week
+      if (o) log(`pets: ordered a ${name(o.pet)} egg from the tamer (${fmtN(PET_KILLS)} ${(data().monsters[o.pet] || {}).race} kills, unlocks ${PET_TEXT[petUnlocks(o.pet)]})`);
+    }
+    for (const m of x.store) { w.onGuardar(m.id); await sleep(150); }
+    for (const m of x.give) { if (!(party().pets || []).length) break; w.onEquipar(m.id, 0); await sleep(150); const q = who(m.id); if (q && q.pet) { (mem.petSet = mem.petSet || {})[q.id + ':' + q.pet.monstro] = petBonus(q.pet); saveMem(); log(`pets: ${q.name} gets ${name(q.pet.monstro)}`); } }
+    for (const { m, b } of petPlan().bonus) {
+      w.onBonus(m.id, b); await sleep(150); const q = who(m.id); if (!q || !q.pet) continue;
+      (mem.petSet = mem.petSet || {})[m.id + ':' + q.pet.monstro] = petBonus(q.pet); saveMem(); if (petBonus(q.pet) === b) log(`pets: ${q.name}'s pet now gives ${PET_TEXT[b]}`);
+    }
+    await closeModals();
   }
 
   // ---- Bestiary (decoded) ----
@@ -2249,7 +2342,7 @@
     const field = fieldMembers();
     const inField = new Set(field.map((m) => m.id));
     const slots = planSlots();
-    const missing = slots.filter((s) => !s.m);
+    const missing = slots.filter((s) => !s.m).sort((a, b) => (b.pl === SUPER) - (a.pl === SUPER)); // created in this order
     const freeField = field.length < p.slots;
     const canCreate = cfg.features.create && missing.length > 0 && p.members.length < rosterCap(p) && p.members.some((m) => m.jobId !== 'novice');
     // Seats in plan priority. The first missing plan character holds a seat only if it can be created.
@@ -2419,7 +2512,7 @@
   const TAL_LABEL = { hp: 'HP', sp: 'SP', def: 'DEF', mdef: 'MDEF', atk: 'ATK/MATK', cast: 'cast time', aspd: 'attack speed', sF: 'Physical star', sC: 'Caster star', sS: 'Support/Tank star' };
   // Role per build / class, as the game assigns it (decoded).
   const ROLE_JOB = { crusader: 'tank', mage: 'conjurador', wizard: 'conjurador', sage: 'conjurador', alchemist: 'conjurador', acolyte: 'suporte', priest: 'suporte', bard: 'suporte', dancer: 'suporte' };
-  const ROLE_BUILD = { paladin: 'tank', crusader_b: 'tank', crusader_alt: 'tank', swordsman_vit: 'tank', wizard_b: 'conjurador', high_wizard: 'conjurador', sage_b: 'conjurador', professor: 'conjurador', stalker_plagio: 'conjurador', mage_elemental: 'conjurador', mage_firewall: 'conjurador', wizard_alt: 'conjurador', priest_alt: 'conjurador', sage_alt: 'conjurador', priest_b: 'suporte', high_priest: 'suporte', acolyte_suporte: 'suporte' };
+  const ROLE_BUILD = { paladin: 'tank', crusader_b: 'tank', crusader_alt: 'tank', swordsman_vit: 'tank', wizard_b: 'conjurador', high_wizard: 'conjurador', sage_b: 'conjurador', professor: 'conjurador', stalker_plagio: 'conjurador', mage_elemental: 'conjurador', mage_firewall: 'conjurador', wizard_alt: 'conjurador', priest_alt: 'conjurador', sage_alt: 'conjurador', super_novice_magia: 'conjurador', super_novice_suporte: 'suporte', priest_b: 'suporte', high_priest: 'suporte', acolyte_suporte: 'suporte' };
   const roleOf = (m) => (!m.buildId && m.papelEscolhido) || (m.buildId && (ROLE_BUILD[m.buildId] || (isCustom(m.buildId) && ROLE_JOB[m.jobId]) || 'fisico')) || ROLE_JOB[m.jobId] || 'fisico';
   // Roles of the field plus the plan characters not created yet (talents are permanent).
   function roleCounts() {
@@ -2733,7 +2826,8 @@
     });
     const eligible = rows.filter((r) => r.st === 'ok');
     const topFam = eligible.length ? Math.max(...eligible.map(famIdx)) : 0;
-    const needy = field.filter((m) => m.jobId !== 'novice' && !gearDone(m, topFam));
+    const needy = field.filter((m) => lineOf(m) !== 'novice' && !gearDone(m, topFam));
+    // (Novice sets only drop from champions: no map is worth choosing for them.)
     // The drop roll uses the gear family and the field's classes, not the map: any map of the family will do.
     for (const r of eligible) {
       if (famIdx(r) !== topFam) continue;
@@ -3313,14 +3407,15 @@
   // shield and shoes (120), from record 80 the skill line on weapon and accessories (300), refine 3 x next level.
   const RELIC_SLOTS = ['arma', 'armadura', 'escudo', 'sapatos', 'brinco', 'colar'], RELIC_CLASS = ['armadura', 'escudo', 'sapatos'], RELIC_SKILL = ['arma', 'brinco', 'colar'];
   const RELIC_SETS = { knight_alt: 'brandish', knight_b: 'bowling', lord_knight: 'frenesi', crusader_alt: 'holycross', crusader_b: 'grandcross', paladin: 'martirio', wizard_alt: 'jupitel', wizard_b: 'stormgust', high_wizard: 'gravitation',
-    hunter_alt: 'blitz', hunter_b: 'strafing', sniper: 'falcon', priest_alt: 'magnus', priest_b: 'fullsuporte', high_priest: 'mana' };
-  const relicStatus = (m) => (m.jobId === 'priest' ? 'cura' : ['wizard', 'sage'].includes(m.jobId) ? 'matq' : 'atq');
+    hunter_alt: 'blitz', hunter_b: 'strafing', sniper: 'falcon', priest_alt: 'magnus', priest_b: 'fullsuporte', high_priest: 'mana', sage_alt: 'bolts', professor: 'bolts', sage_b: 'hindsight',
+    bard_alt: 'melodia', bard_b: 'dissonancia', clown: 'apoio', alchemist_alt: 'bomba', alchemist_b: 'acido', creator: 'demonstracao', super_novice_golpe: 'sn_golpe', super_novice_magia: 'sn_magia', super_novice_suporte: 'sn_suporte' };
+  const relicStatus = (m) => (m.jobId === 'priest' ? 'cura' : ['wizard', 'sage'].includes(m.jobId) || m.buildId === 'super_novice_magia' ? 'matq' : 'atq');
   const relicSet = (m) => RELIC_SETS[m.buildId] || RELIC_SETS[(planOfPeek(m) || cfg.plan.find((s) => s.second === m.jobId) || {}).b2] /* a custom build: the plan's skill */;
   // The next purchase for the hunting field, best damage per coin first: { id, name, slot, act, arg, cost } or null.
   function relicNext() {
     const p = party(), rec = (p.torre || {}).recorde || 0;
-    const rank = (m) => ['wizard', 'sage', 'hunter', 'knight', 'crusader', 'priest'].indexOf(m.jobId);
-    const all = fieldMembers().filter((m) => isSecond(m.jobId)).sort((a, b) => rank(a) - rank(b)), dealers = all.filter((m) => m.jobId !== 'priest');
+    const rank = (m) => ['wizard', 'sage', 'hunter', 'knight', 'crusader', 'priest', 'super_novice'].indexOf(m.jobId);
+    const all = fieldMembers().filter((m) => isSecond(m.jobId) || m.jobId === 'super_novice').sort((a, b) => rank(a) - rank(b)), dealers = all.filter((m) => m.jobId !== 'priest');
     const piece = (m, s) => (m.reliquias || {})[s];
     const make = (m, slot, act, arg, cost) => ({ id: m.id, name: m.name, slot, act, arg, cost });
     const lines = (list) => { for (const m of list) for (const s of RELIC_SLOTS) if (!piece(m, s)) return make(m, s, 'criar', relicStatus(m), 30); };
@@ -3381,6 +3476,7 @@
       doing = 'equipment'; if (F.equip) await taskEquip();
       doing = 'selling'; if (F.sell) await taskSell();
       doing = 'collecting'; if (F.collect) await taskCollect();
+      doing = 'pets'; if (F.pets) await taskPets();
       doing = 'Bestiary'; if (F.bestiary) await taskBestiary();
       doing = 'party'; await taskParty();
       doing = 'enchants'; if (F.enchant) await taskEnchant();
@@ -3412,6 +3508,7 @@
   function jobTable(m) {
     const j = effJob(m);
     if (j === 'novice') return JOB_EXP.novice;
+    if (j === 'super_novice') return JOB_EXP.super_novice;
     if (j === 'novice_high') return JOB_EXP.novice_high;
     if (FIRST_JOBS.includes(j)) return JOB_EXP.first;
     if (/_high$/.test(j)) return JOB_EXP.first_high;
@@ -3539,8 +3636,9 @@
     const toJob = (n) => (m.jobLevel >= n ? 0 : etaMs(expTo(jt, m.jobLevel, m.jobExp, n), r.job));
     let next;
     if (m.prova) next = { text: onTrial(m) ? `Rebirth trial: kill one MVP Lv ${TRIAL_LV}+` : `${title(m.prova.classe)} trial running (see objectives)`, eta: null };
-    else if (m.jobId === 'novice') next = { text: pl ? `Job 10 → ${title(pl.first)} trial` : 'Job 10 → job change (not in plan: yours)', eta: toJob(10) };
+    else if (m.jobId === 'novice') next = pl === SUPER ? { text: `Lv ${SUPER_LV} → Super Novice`, eta: maxEta(toLv(SUPER_LV), toJob(10)) } : { text: pl ? `Job 10 → ${title(pl.first)} trial` : 'Job 10 → job change (not in plan: yours)', eta: toJob(10) };
     else if (FIRST_JOBS.includes(m.jobId)) next = { text: pl ? `Job 50 → ${title(pl.second)} trial` : 'Job 50 → 2nd class (not in plan: yours)', eta: toJob(50) };
+    else if (m.jobId === 'super_novice') next = { text: `Lv ${MAX_BASE} / Job ${mj} (max, no rebirth)`, eta: maxEta(toLv(MAX_BASE), toJob(mj)) };
     else if (!m.renascido) next = { text: `Lv 99 + Job 50 → rebirth trial${cfg.features.rebirth ? '' : ' (switch off: yours)'}`, eta: maxEta(toLv(MAX_BASE), toJob(50)) };
     else next = { text: `Lv ${MAX_BASE} / Job ${mj} (max)`, eta: maxEta(toLv(MAX_BASE), toJob(mj)) };
     return {
@@ -3569,7 +3667,7 @@
   }
 
   // What the script will do next, soonest first. eta null = informational.
-  const INTERVAL = { bestiary: 60e3, equip: 90e3, sell: 180e3, storage: 300e3, mail: 900e3, questWindow: 120e3, party: 60e3, codex: 600e3, talents: 120e3, skills: 60e3, materials: 120e3, forge: 180e3, bosses: 60e3, treasure: 60e3, cards: 300e3, enchant: 30e3, refine: 180e3, potions: 60e3 };
+  const INTERVAL = { bestiary: 60e3, equip: 90e3, sell: 180e3, storage: 300e3, mail: 900e3, questWindow: 120e3, party: 60e3, codex: 600e3, talents: 120e3, skills: 60e3, materials: 120e3, forge: 180e3, bosses: 60e3, treasure: 60e3, cards: 300e3, enchant: 30e3, refine: 180e3, potions: 60e3, pets: 300e3 };
   const nextRun = (name) => Math.max(0, (lastRun[name] || 0) + INTERVAL[name] - Date.now());
   function upNext() {
     const out = []; const F = cfg.features; const now = Date.now();
@@ -3581,7 +3679,8 @@
       if (onTrial(m)) { out.push({ eta: null, text: `${esc(m.name)}: rebirth trial; ${F.rebirth ? 'the script fights the MVP and presses the rebirth' : 'turning it in rebirths the character: yours to press'}` }); continue; }
       if (m.prova) { out.push({ eta: null, text: `${esc(m.name)}: ${title(m.prova.classe)} trial; turned in as soon as the tracker shows it done` }); continue; }
       if (F.jobs) {
-        if (m.jobId === 'novice' && m.jobLevel >= 10) out.push({ eta: 0, text: pl ? `Start ${title(pl.first)} trial for ${esc(m.name)}` : `${esc(m.name)} can change job (not in plan: yours)` });
+        if (pl === SUPER && m.jobId === 'novice') out.push({ eta: m.level >= SUPER_LV && m.jobLevel >= 10 ? 0 : null, text: `${esc(m.name)} stays a Novice until Lv ${SUPER_LV}, then Super Novice` });
+        else if (m.jobId === 'novice' && m.jobLevel >= 10) out.push({ eta: 0, text: pl ? `Start ${title(pl.first)} trial for ${esc(m.name)}` : `${esc(m.name)} can change job (not in plan: yours)` });
         else if (FIRST_JOBS.includes(m.jobId) && m.jobLevel >= 50) out.push({ eta: 0, text: pl ? `Start ${title(pl.second)} trial for ${esc(m.name)}` : `${esc(m.name)} can take a 2nd class (yours)` });
         else if (isSecond(m.jobId) && !m.renascido && m.level >= 99 && m.jobLevel >= 50) out.push({ eta: 0, text: F.rebirth ? ((rebirthNext() || {}).id === m.id ? `Start rebirth trial for ${esc(m.name)}` : `${esc(m.name)} waits for its turn to be reborn (one at a time)`) : `${esc(m.name)} can take the rebirth trial: switch on "rebirth" in Settings or start it yourself` });
       }
@@ -3618,6 +3717,7 @@
     if (F.bosses && bossRooms) { const x = bossPlan(); if (x.collect.length || x.fight) out.push({ eta: nextRun('bosses'), text: x.collect.length ? `Collect ${x.collect.length} beaten boss${x.collect.length > 1 ? 'es' : ''}` : `Fight ${esc(bossRooms[x.fight.id].name)}` }); }
     if (F.forge && forgeOpen() && roomsLive) { const x = forgeStep(forgePlan()); if (x) out.push({ eta: nextRun('forge'), text: `Forge: ${esc(forgeText(x))}` }); }
     if (F.enchant && data()) { const x = enchPlan(), y = x.next || x.wait; if (y) out.push({ eta: x.next ? nextRun('enchant') : null, text: `${esc(y.m.name)}: ${esc(enchText(y))}${x.next ? '' : ' (waiting for zeny)'}` }); }
+    if (F.pets && data()) { const x = petPlan(); if (petWork(x)) out.push({ eta: nextRun('pets'), text: 'Pets: ' + [x.claim.length && 'claim a challenge egg', x.deliver && 'collect the ordered egg', x.order.length && petOrderDue() && 'order an egg', x.give.length && `hand out ${x.give.length}`, x.bonus.length && `set ${x.bonus.length} bonus${x.bonus.length > 1 ? 'es' : ''}`].filter(Boolean).join(', ') }); }
     if (F.arena && arenaReady()) out.push({ eta: 0, text: 'Arena: the 5 daily fights' });
     if (F.refine) { const x = nextRefine(); if (x) out.push({ eta: nextRun('refine'), text: `Refine ${esc(x.m.name)}'s ${esc(x.name)} to +${x.l + 1} for ${fmtN(x.z)} z` }); }
     if (F.sell) out.push({ eta: nextRun('sell'), text: 'Sell', routine: true });
@@ -3702,6 +3802,8 @@
     collect: 'Collect patch gifts and open boxes in the bag',
     map: 'Choose and switch hunting maps',
     create: 'Create the plan\'s missing characters (one at a time, straight into the field)',
+    superNovice: `Off by default: level a Super Novice before the other extra characters once the plan is Lv 99 and geared. A Novice until Lv ${SUPER_LV}, then up to Job 99; it cannot be reborn, and in tests it killed 11-13% less than the character whose seat it took`,
+    pets: 'Give stored pets to hunting characters, choose their bonuses (free; a bonus you pick yourself stays), take eggs from the tamer and the challenges. Never releases a pet',
     alts: 'Once the whole plan is Lv 99 and geared: level extra characters one at a time in the last seat, creating them when needed',
     leader: 'A character far behind leads (65% exp) on a map near its level',
     mercenary: 'Hire the mercenary healer only while nobody in the field has Heal',
@@ -3837,7 +3939,7 @@
         <span style="margin-left:auto">${m ? esc(m.name) + ` (Lv ${m.level}/${m.jobLevel})` + seat + bld : `<span class="n-dim">missing: ${i < p.slots ? 'created next' : SLOT_LEVEL[i + 1] ? `joins at party Lv ${SLOT_LEVEL[i + 1]} (field slot ${i + 1})` : 'created when a field slot frees'}</span>`}</span></div>
         ${st(0, 'Novice')} → ${st(1, `${title(pl.first)} <small>${esc(pl.b1)}</small>`)} → ${st(2, `${title(pl.second)} <small>${esc(pl.b2)}</small>`)} → ${st(3, `${title(REBIRTH[pl.second])} <small>${esc(pl.bT)}</small>`)}${skl}</div>`;
     });
-    if (cfg.features.alts) h += `<h4>Extra characters ${altsOn() ? '(levelling now)' : `(after the plan is Lv ${MAX_BASE} and geared)`}</h4>` + ALTS.map((a, i) => { const m = byIdx[cfg.plan.length + i]; return rowT(title(a.second), `${esc(a.role)}${m ? ` · ${esc(m.name)} Lv ${m.level}/${m.jobLevel}` : ''}`); }).join('');
+    if (cfg.features.alts) h += `<h4>Extra characters ${altsOn() ? '(levelling now)' : `(after the plan is Lv ${MAX_BASE} and geared)`}</h4>` + (altsOn() ? planList().slice(cfg.plan.length) : cfg.features.superNovice ? ALTS.concat(SUPER) : ALTS).map((a, i) => { const m = byIdx[cfg.plan.length + i]; return rowT(title(a.second), `${esc(a.role)}${m ? ` · ${esc(m.name)} Lv ${m.level}/${m.jobLevel}` : ''}`); }).join('');
     const off = p.members.filter((m) => mem.planOf[m.id] === undefined);
     if (off.length) h += '<h4>Not in plan (left to you)</h4>' + off.map((m) => rowT('', `${esc(m.name)} · ${jobLabel(m)} ${m.level}/${m.jobLevel}`)).join('');
     return h;
@@ -4028,7 +4130,7 @@
   }
   if (window.NVA && window.NVA.stop) window.NVA.stop(); // re-injection replaces the old instance
   window.NVA = {
-    towerWatch, towerPlan, towerTeam, towerCharges, relicNext, state: S, phase, decideRoom, objectives, trackerLines, forecast, mapContext, talentPlan, mercWants, cash, refinePlan, bossPlan, setBossRooms: (x) => { bossRooms = x; }, partyDps, treasurePlan, bestiaryDue, bestiaryPick, modeHabit, modeScores, modeLine, dailyPick, cardPlan, enchPlan, enchText, arenaTeam, arenaReady, cardValue, forgePlan, forgeStep, forgeText, gearCodex, codexPicks, potionWant, spWant, modeTarget, modeRec, trackMode, mapValue, estimate, materialKeep, data, partyWants, planSlots, skillsDiff, wantedRotation, planBuild, codex: () => codexSnap, lastRun, config: cfg, memory: mem, log: logLines, tick, propsWith, version: VERSION,
+    towerWatch, towerPlan, towerTeam, towerCharges, relicNext, state: S, phase, decideRoom, objectives, trackerLines, forecast, mapContext, talentPlan, mercWants, cash, refinePlan, bossPlan, setBossRooms: (x) => { bossRooms = x; }, partyDps, treasurePlan, bestiaryDue, bestiaryPick, modeHabit, modeScores, modeLine, dailyPick, cardPlan, petPlan, enchPlan, enchText, arenaTeam, arenaReady, cardValue, forgePlan, forgeStep, forgeText, gearCodex, codexPicks, potionWant, spWant, modeTarget, modeRec, trackMode, mapValue, estimate, materialKeep, data, partyWants, planSlots, skillsDiff, wantedRotation, planBuild, codex: () => codexSnap, lastRun, config: cfg, memory: mem, log: logLines, tick, propsWith, version: VERSION,
     stop() { timers.forEach((off) => off()); const el = document.getElementById('nva-panel'); if (el) el.remove(); },
   };
   boot();
