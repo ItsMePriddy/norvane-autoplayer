@@ -19,6 +19,7 @@ The best exp map was never visited, because the script guessed it far too low.
 Maps, today's builds, Spread, 2 rounds each, exp/h: Fortress (92) 5.5M, Butterfly (94) 4.0M with 3 deaths, Dragon's Nest 3.7M, Windy Peak 3.5M,
 `novus` (90) 2.4M, `amatsu` (97) 2.1M. Net zeny/h: `novus` 47M, all others 2 to 10M.
 L1, Windy Peak, by the script's own mode test: Spread 3.60M, Puller 2.58M, Together 2.45M.
+L1 after the change (v1.28.0), same map and mode, 3 windows of 4 min: 4.29M (+19%), one death, two free build changes, no page errors.
 
 **Why the map was missed.** The guess for an unvisited map took kills as 1 / monster HP. This party's kills hardly fall with HP: Fortress made
 1.58x Windy Peak, the guess said 0.74x, below the 0.8x needed for a visit. With 1 / root of HP the guess is 1.05x (Dragon's Nest 1.01x, real 1.07x).
