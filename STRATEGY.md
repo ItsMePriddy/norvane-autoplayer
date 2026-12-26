@@ -97,7 +97,7 @@ The gap is **monster level minus that character's own level**.
 |---|---|---|---|
 | 1 | 1 | **Swordsman → Crusader → Paladin** (`swordsman_vit` → `crusader_b` → `paladin`) | Tank. Solos Lv 1–11. |
 | 2 | 12 | **Archer → Hunter → Sniper** (`archer_double` → `hunter_b` → `sniper`) | Damage on single and flying targets. Once all six are Lv 99 a new Sage (`mage_firewall` → `sage_alt`) takes this seat (v1.26.0, docs/notes/P8). |
-| 3 | 20 | **Mage → Wizard → High Wizard** (`mage_firewall` → `wizard_b` → `high_wizard`) | Area damage. |
+| 3 | 20 | **Mage → Wizard → High Wizard** (`mage_firewall` → `wizard_b`, reborn too) | Area damage. The Gravitation build made 24% fewer kills (v1.28.0, docs/notes/P10). |
 | 4 | 28 | **Acolyte → Priest → High Priest** (`acolyte_suporte` → `priest_b` → `high_priest`) | Heals and buffs. |
 | 5 | 38 | **Mage → Wizard → High Wizard** (same) | Area damage. |
 | 6 | 48 | **Swordsman → Knight → Lord Knight** (`swordsman_agi` → `knight_b` → `lord_knight`) | Damage: Bowling Bash. |
@@ -135,7 +135,7 @@ Decoded from the combat engine:
 
 What the script sets (only learned skills, in this order):
 * **Mage:** Thunderstorm 2+ › Fire Ball 2+ › one Bolt (element picked automatically).
-* **Wizard:** Gravitation 3+ › Storm Gust 2+ › Lord of Vermilion 3+ › Meteor 3+ › Heaven's Drive 2+ › Thunderstorm 2+ › Napalm Vulcan › Bolt › Jupitel (max 5 entries).
+* **Wizard, reborn too:** Storm Gust 1+ › Lord of Vermilion 1+ › Meteor 1+ › Heaven's Drive 1+ › Thunderstorm 2+ › Bolt (max 5 entries).
 * **Crusader:** Grand Cross 2+ › Holy Cross › Bash.
 * **Archers, Hunters and Swordsmen keep the game's own build rotation.** That's the rotation measured above.
 * **Support slots kept:**

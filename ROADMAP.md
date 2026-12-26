@@ -81,6 +81,8 @@ Goal: Lv 99, full gear, then rebirth, as fast as possible; then alts to fill the
 - [x] Arena menu not found in a narrow window: its tab is hidden while another bottom tab is open. Wide windows lost the menu with game 1.2.1. Both fixed (v1.26.2, L2; a fight on L1 not seen yet)
 - [x] Wide windows (over 900 px): skills, boss settings and potions open the combat window again, by the shortcut bar (v1.26.3, L2 at 1400, 1000 and 863 px, `simcombat.js`)
 - [x] Game 1.2.3: throw maps away, open a chosen number of set boxes, open a box onto a piece in fusion. Nothing the script uses changed; coverage 0 gaps (v1.26.3)
+- [x] Reborn party measured: Wizards on the area build (+32% kills, 4 to 6 rounds), the others stay; the best exp map is no longer guessed too low to be visited; plan after 99 (v1.28.0, note P10-reborn-party)
+- [ ] The player decides: talent page V (276M zeny, paid for on `novus`) after 99 (note P10-reborn-party)
 
 ## Ranked findings
 

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.27.0
+// @version      1.28.0
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.27.0';
+  const VERSION = '1.28.0';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -152,7 +152,7 @@
   // Every newcomer starts at Lv 1 (bench gets no exp); the catch-up rule levels it fast.
   const PLAN_VERSION = 7;
   const SLOT_LEVEL = { 1: 1, 2: 12, 3: 20, 4: 28, 5: 38, 6: 48 };
-  const WIZARD = { first: 'mage', second: 'wizard', b1: 'mage_firewall', b2: 'wizard_b', bT: 'high_wizard', role: 'AoE' };
+  const WIZARD = { first: 'mage', second: 'wizard', b1: 'mage_firewall', b2: 'wizard_b', bT: 'wizard_b', role: 'AoE' }; // reborn too: more kills than the Gravitation build (P10-reborn-party.md)
   const DEFAULT_PLAN = [
     { first: 'swordsman', second: 'crusader', b1: 'swordsman_vit', b2: 'crusader_b', bT: 'paladin', role: 'tank', tank: true },
     { first: 'archer', second: 'hunter', b1: 'archer_double', b2: 'hunter_b', bT: 'sniper', role: 'damage on single and flying targets' },
@@ -248,6 +248,9 @@
   const storedPlanVersion = (() => { try { return JSON.parse(localStorage.getItem(LS_KEY) || '{}').planVersion; } catch { return undefined; } })();
   if (storedPlanVersion !== PLAN_VERSION) { cfg.plan = structuredClone(DEFAULT_PLAN); cfg.planVersion = PLAN_VERSION; delete cfg.sageSeat; cfg.huntMode = DEFAULTS.huntMode; mem.planOf = {}; saveCfg(); saveMem(); }
   if (!cfg.modeAutoSeen) { cfg.modeAutoSeen = true; cfg.huntMode = 'auto'; saveCfg(); } // v1.7: measured switching replaces the fixed mode once
+
+  // v1.28: reborn Wizards play the area build. Only the build name in a saved plan changes, once: a later choice stays.
+  if (!cfg.wizardReborn) { for (const pl of cfg.plan) if (pl.second === 'wizard' && pl.bT === 'high_wizard') pl.bT = 'wizard_b'; cfg.wizardReborn = true; saveCfg(); }
 
   // ----------------------------------------------------------------- log ---
   const logLines = [];
@@ -764,8 +767,8 @@
   const MAX_STEPS = 5; // 6 rotation entries, one is kept by the game for the basic attack
   const knows = (m, id) => ((m.skillLevels || {})[id] || 0) > 0;
   function wantedRotation(m) {
-    // A reborn second class keeps the rotation its transcendent build ships (Lord Knight and Paladin: basic attack).
-    const prof = MOB_ROTATION[m.jobId]; if (!prof || (m.renascido && isSecond(m.jobId))) return null;
+    // A reborn second class keeps the rotation its transcendent build ships (Lord Knight and Paladin: basic attack). A Wizard on the area build gets ours.
+    const prof = MOB_ROTATION[m.jobId]; if (!prof || (m.renascido && isSecond(m.jobId) && m.buildId !== 'wizard_b')) return null;
     const out = [];
     for (const [id0, min] of prof) {
       const id = id0 === 'BOLT' ? BOLTS.concat('wz_jupitel').find((b) => knows(m, b)) : id0;
@@ -1914,7 +1917,8 @@
     const own = mapRate(id); if (own) return own.exp;
     const rated = (k) => { const x = (mem.roomRate || {})[k]; return x && Date.now() - x.t < 24 * 3600e3 ? x.kills : 0; };
     const byKills = (k, n = rated(k)) => (n / mapValue(k).fator) * killExp(mapValue(k));
-    const byHp = (k) => killExp(mapValue(k)) / (mapValue(k).hp + HP0);
+    // Kills fall much slower than monster HP rises (a strong party mostly walks): the root ranks unvisited maps, HP alone hid the best one (P10-reborn-party.md).
+    const byHp = (k) => killExp(mapValue(k)) / Math.sqrt(mapValue(k).hp + HP0);
     const refs = Object.keys(mem.modes || {}).map((k) => ({ k, r: mapValue(k) && mapRate(k) })).filter((x) => x.r && x.r.exp > 0);
     const scale = (f) => { const l = refs.filter((x) => f(x.k) > 0); return l.length ? Math.exp(l.reduce((a, x) => a + Math.log(x.r.exp / f(x.k)), 0) / l.length) : 0; };
     if (rated(id) && scale(byKills)) return byKills(id) * scale(byKills);

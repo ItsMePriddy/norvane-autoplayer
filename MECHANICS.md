@@ -27,10 +27,10 @@ late talent.
 | | Mechanic | State | Game names |
 |---|---|---|---|
 | [x] | Classes, trials, rebirth trial | with `rebirth` on the script runs the whole rebirth, one character at a time, tank and healer last; off (default) it is the player's (docs/notes/P7-rebirth.md) | `iniciarProva` `entregarProva` `entregarArmaDaVocacao` `renascer` `botao-classe` |
-| [x] | Builds, stats, skills, rotation | custom Wizard build; class change window answered | `trocarDeBuild` `guardarBuildPropria` `investirSkillsDaBuild` `botao-status` `botao-skills` |
+| [x] | Builds, stats, skills, rotation | custom Wizard build; reborn Wizards on the area build, +32% kills (docs/notes/P10-reborn-party.md); class change window answered | `trocarDeBuild` `guardarBuildPropria` `investirSkillsDaBuild` `botao-status` `botao-skills` |
 | [x] | Character slots | slots over 100k are the player's call | `segundo_personagem` `terceiro_personagem` `quarto_personagem` `quinto_personagem` `sexto_personagem` `buyPartySlot` `comprarVaga` `abrirVagasPeloNivel` `botao-grupo` |
 | [x] | Talents | value per zeny | `talentos` `evoluirTalento` `evoluirTalentoAteOMaximo` `botao-talentos` |
-| [-] | Endless talent (after the tree is full) | the tree itself still costs about 276M z, 2-3 days of income; look again when it is full. Moving its points is free (game 1.2.2) | `evoluirSemFim` `onRedistribuirSemFim` |
+| [-] | Endless talent (after the tree is full) | the tree is full on the player's save since 12-26. Page V costs 276M z before the first +1 stat; proposed for after Lv 99, the player's call (docs/notes/P10-reborn-party.md). Moving its points is free (game 1.2.2) | `evoluirSemFim` `onRedistribuirSemFim` |
 | [~] | Costumes and enchants | v1.17.0, Wizards only: other classes showed no measurable gain | `encantar` `escolherEncanto` `ressortearEncanto` `vestirCostume` `liberarChapeuSimples` `guardarCostume` `sortearCostumeDeChefe` `botao-chapeus-simples` |
 | [-] | Second enchant line | needs 5 different costumes of one slot, up to 60 MVP coins; coins go to the fixed-cast enchants first (+15% on L2) |  |
 | [-] | Recycle spare costumes | max(1000, lv^2 x 5) = 25k z at Lv 70, under a minute of income; duplicates only come from random boxes | `reciclarCostume` `reciclarRepetidos` |
@@ -144,7 +144,7 @@ Details and code evidence: `docs/notes/A1.md` to `A6.md`. Work that follows from
 | [x] | Tower team and mode | best three without a repeated class, climbs or collects (note P3-tower) | `escolhidos` `modo` `companheiros` |
 | [-] | Relic sets: one set is enough at first | `conjuntoDeReliquia` `reliquiasGuardadas` |
 | [-] | Game's own auto Codex and auto food: they ignore the script's reserves | `codexAutomatico` `comidaAutomatica` `comidaAutomaticaPausada` |
-| [-] | Endless attribute talent: needs about 276M zeny first | `talentosAtributos` |
+| [-] | Endless attribute talent: needs talent page V, 276M zeny (docs/notes/P10-reborn-party.md) | `talentosAtributos` |
 
 ## Next, in order
 
