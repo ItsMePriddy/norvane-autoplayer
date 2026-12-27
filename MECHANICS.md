@@ -135,7 +135,7 @@ Details and code evidence: `docs/notes/A1.md` to `A6.md`. Work that follows from
 | [-] | Fixed map area: off on every normal map, no bonus to gain | `areaEscolhida` |
 | [-] | Offline map: only the player sets one ("Hunt offline"); left as chosen | `offlineRoomId` |
 | [-] | After a boss: "caca" | saves about 20 s per fight; only first wins are fought, a few per week | `depoisDoChefe` |
-| [-] | Queue and hunt defaults are right; the script changes maps itself | `modoDaFila` `filaDeCaca` `aoVoltar` `campeaoNaHora` `chefesFavoritos` |
+| [-] | Queue and hunt defaults are right; the script changes maps itself; it turns the queue's "fight" switch on only for a rematch (P12) | `modoDaFila` `filaDeCaca` `aoVoltar` `campeaoNaHora` `chefesFavoritos` |
 | [-] | No effect found in the engine, or tutorial only | `stamina` `cacadaDeTreino` |
 | [-] | Support options: defaults fit the plan classes | `alvoDeSuporte` `suporteTotal` `apoiador` |
 | [-] | Wardrobe: free build and gear swap for bosses, Tower, Arena | boss settings already cover the rotation (4 of 4 wins); a second build needs its own skill points plan for a few fights per week | `armario` `armarioDaArena` `vagaDoArmario` `vestirSozinho` |

@@ -83,6 +83,7 @@ Goal: Lv 99, full gear, then rebirth, as fast as possible; then alts to fill the
 - [x] Game 1.2.3: throw maps away, open a chosen number of set boxes, open a box onto a piece in fusion. Nothing the script uses changed; coverage 0 gaps (v1.26.3)
 - [x] Reborn party measured: Wizards on the area build (+32% kills, 4 to 6 rounds), the others stay; the best exp map is no longer guessed too low to be visited; plan after 99 (v1.28.0, note P10-reborn-party)
 - [x] The bag empties itself of old +4 and carded gear: 200 to 103 of 210 places on the real save; full sets stay on in wide windows (v1.29.0, note P11-bag)
+- [x] Boss queue no longer blocked for hours by one boss whose win was timed while the computer slept (v1.29.1, note P12-boss-queue-and-next)
 - [ ] The player decides: talent page V (276M zeny, paid for on `novus`) after 99 (note P10-reborn-party)
 
 ## Ranked findings

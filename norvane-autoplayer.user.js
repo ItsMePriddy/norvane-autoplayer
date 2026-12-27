@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.29.0
+// @version      1.29.1
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.29.0';
+  const VERSION = '1.29.1';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -3123,6 +3123,10 @@
     if (b.pierce) return Math.max(1, b.atk, b.matk || 0); // Critical Slash and the like ignore DEF: nearly every Lv 99 MVP has one
     return Math.max(1, Math.floor(b.atk * (4000 + def) / (4000 + def * 10)) - soft, b.matk || 0);
   }
+  // Collecting takes half as long as the last win did, and the game times a win by the clock: one won while the computer slept is
+  // stored as hours, and its collection then blocks the whole queue that long (seen live: 3.5 h). Such a boss is fought again instead.
+  const SLOW_COLLECT = 600;
+  const slowCollect = (id) => ((party().vitoriasNosChefes || {})[id] || 0) / 2 > SLOW_COLLECT;
   function bossPlan() {
     const p = party(); const out = { collect: [], fight: null, next: 0 };
     if (!bossRooms || !(p.abertos || []).includes('miniboss')) return out;
@@ -3133,8 +3137,9 @@
     for (const [id, b] of Object.entries(bossRooms)) {
       if (b.level - 3 > top || (b.mvp && !(p.abertos || []).includes('mvp'))) continue;
       const wait = (cd[id] || 0) - t, forTrial = trial && b.mvp && b.level >= TRIAL_LV, beaten = won[id] !== undefined;
-      if (beaten && wait <= 0) { out.collect.push(id); continue; } // collecting counts for the trial too
-      if (beaten) { out.next = out.next ? Math.min(out.next, wait) : wait; if (!forTrial) continue; }
+      const again = beaten && wait <= 0 && slowCollect(id);
+      if (beaten && wait <= 0 && !again) { out.collect.push(id); continue; } // collecting counts for the trial too
+      if (beaten && !again) { out.next = out.next ? Math.min(out.next, wait) : wait; if (!forTrial) continue; }
       const lost = (mem.bossLost || {})[id];
       if (lost && !(lost.power && partyPower() >= lost.power * 1.12) && !(top >= lost.top + 3) && !(forTrial && Date.now() - (lost.t || 0) > TRIAL_AGAIN)) continue;
       if (wait > 0 && !forTrial) continue;
@@ -3147,7 +3152,7 @@
       // is fought "for the trial only" (no loot, no cooldown).
       if (!dps || b.hp / dps > 480 || risk > (forTrial ? TRIAL_RISK : 0.21)) continue;
       if (forTrial ? p.zeny < fee * 5 || (!beaten && risk > 0.08 && Date.now() - (mem.bossTryAt || 0) < 3600e3) : risk > 0.08 && (Date.now() - (mem.bossTryAt || 0) < 3600e3 || p.zeny < fee * 5)) continue;
-      const c = { id, secs: Math.round(b.hp / dps), danger: hit * b.hp, risky: risk > 0.08 && !beaten };
+      const c = { id, secs: Math.round(b.hp / dps), danger: hit * b.hp, risky: risk > 0.08 && (!beaten || again), ...(again ? { again } : {}) };
       if (forTrial) trials.push({ ...c, trial: true, quiet: wait > 0, beaten }); else cands.push(c);
     }
     out.fight = cands.sort((a, b) => a.risky - b.risky || a.danger - b.danger)[0] || null;
@@ -3204,6 +3209,11 @@
       if (q) { q.onParar(); await sleep(300); delete mem.bossFight; saveMem(); log('boss: the fight was interrupted; the queue is cleared'); }
       await closeModals(); return;
     }
+    const col = (p.filaDeChefes || {}).coleta;
+    if (col && !(p.filaRepetindo || []).length && slowCollect(col.salaId) && col.fimMs - Date.now() > SLOW_COLLECT * 1000 && due('bossStop', 20000)) {
+      const q = await openBossQueue(); if (q) { q.onParar(); await sleep(300); log(`boss: stopped a collection that had ${Math.round((col.fimMs - Date.now()) / 60000)} min left and held up the queue`); }
+      await closeModals(); return;
+    }
     if (p.filaDeChefes || (p.filaRepetindo || []).length) return; // a queue is running, or the player repeats one
     const dps = partyDps(); if (dps) mem.dps = dps;
     // Dailies pay more than a first boss win and end at the daily reset: new fights wait for them.
@@ -3218,12 +3228,17 @@
     if (b.collect.length) { b.collect.splice(5); /* the queue holds 5 */ h.onCacar(b.collect, false); log(`boss: collecting ${b.collect.map((id) => bossRooms[id].name).join(', ')} while hunting`); }
     else if (b.fight && (b.fight.trial || !busy()) && cfg.features.skills && fieldMembers().some(bossProfileDiff) && due('bossProf', 600000)) { await bossProfiles(fieldMembers()); delete lastRun.bosses; return; } // then the fight
     else if (b.fight && (b.fight.trial || !busy())) {
-      const f = b.fight, mid = f.trial ? bossRooms[f.id].mid : undefined;
+      const f = b.fight, mid = f.trial || f.again ? bossRooms[f.id].mid : undefined, collects = party().modoDaFila !== 'lutar';
       if (f.quiet && !h.onLutarPelaProva) return void (await closeModals());
+      if (f.again && collects && !h.onModoDaFila) return void (await closeModals());
       mem.bossFight = { id: f.id, t: Date.now(), from: S().progress.roomId, ...(mid ? { mid, k: (party().mobKills || {})[mid] || 0 } : {}) };
       if (f.risky) mem.bossTryAt = Date.now(); saveMem();
-      if (f.quiet) h.onLutarPelaProva(f.id); else h.onCacar([f.id], false);
-      log(`${f.trial ? 'rebirth: trial fight, ' : 'boss: fighting '}${bossRooms[f.id].name} (about ${f.secs} s${f.quiet ? ', for the trial only: no loot, no cooldown' : ''}${f.risky ? ', a harder one: one try' : ''})`);
+      if (f.quiet) h.onLutarPelaProva(f.id);
+      else { // the queue collects beaten bosses unless its own "fight" switch is on; it looks at the switch only while starting
+        const swap = f.again && collects; if (swap) h.onModoDaFila(true);
+        try { h.onCacar([f.id], false); } finally { if (swap) h.onModoDaFila(false); }
+      }
+      log(`${f.trial ? 'rebirth: trial fight, ' : f.again ? 'boss: rematch for a shorter collection, ' : 'boss: fighting '}${bossRooms[f.id].name} (about ${f.secs} s${f.quiet ? ', for the trial only: no loot, no cooldown' : ''}${f.risky ? ', a harder one: one try' : ''})`);
     }
     await sleep(300);
     if (anyModalOpen() && !inBossRoom()) await closeModals();
