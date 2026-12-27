@@ -10,6 +10,7 @@ refining to +4 does too). The script knew only the locks of pieces it had refine
 * Set pieces were kept for reborn characters below 99 even when they already wore better ones.
 * L3, the same bag, the game's own functions: 198 -> 96 places, 101 -> 32 padlocks, no card, legendary, needed or worn piece lost. v1.28.0: 198 -> 194.
 * L2, a copy of the save, 863 and 1200 px, 110-230 s: 197 -> 82-104 places, 100 -> 16-38 padlocks, legendaries 18 -> 18 or more, 9 cards back in use, no errors.
+* L1, v1.29.0, 22:09: 200 -> 103 places in the first sale, 88 padlocks opened, 18 legendaries before and after, 10-piece sets all on, no page errors.
 
 **Decision.**
 1. A padlock on a +4 or carded piece is the game's. It is opened when nobody needs the piece (`gearKept`), then the sale sorts it.

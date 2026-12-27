@@ -35,4 +35,5 @@ L1 after the change (v1.28.0), same map and mode, 3 windows of 4 min: 4.29M (+19
 **Script change (v1.28.0).** `WIZARD.bT`, a one-time change of the build name in saved plans, `wantedRotation` for a reborn Wizard on that build,
 `expGuess`. Suites `simrebirth.js`, `simmap.js`; L2 at 863 and 1200 px: both Wizards change for free, no errors. Cases: `l2/c-reborn.js`.
 
+**L1, 2026-12-26 evening.** Fortress of the Ancients 5.71M exp/h (best), Blood Garden 4.6-5.4M, Windy Peak 4.2M.
 **Open questions.** `novus` zeny on L1. Stat points of the area build on a reborn Wizard: the game's own. Level 95-99: not run.
