@@ -34,7 +34,7 @@ Console helpers (F12): `NVA.talentPlan()`, `NVA.mercWants()`, `NVA.partyWants()`
 | jobs | Job 10 → starts the first-class trial; Job 50 → second-class trial; 99/50 → rebirth trial. Follows the plan below. |
 | builds | Picks the plan's build when a character has none, and swaps to the second-class build right after a promotion it watched (that swap is free). Never touches builds you set yourself. |
 | equip | "Equip best" on every character every 90 s. |
-| sell | The game's "sell gear up to configured rarity" every 3 min (uses YOUR auto-sell settings). |
+| sell | The game's "sell gear up to configured rarity" every 3 min (uses YOUR auto-sell settings). First it opens the padlock of old +4 and carded pieces nobody needs (the game locks those by itself). Legendaries stay locked. To protect a piece, lock it again: the script then leaves it alone. |
 | materials | Turns on the game's "sell material on drop" (Lv 10) and sells the pile already in the bag. Open Codex tiers, quests and refining keep what they need; items you locked are never sold. It padlocks champion/boss drops used for set fusion and Kitchen ingredients first (v1.6.1), because the game's switch would sell those too. |
 | refine | Worn set gear to +4 (never fails), weapons of the current tier to the safe limit, armor too when cash is rich. Needs the Forge unlocked. |
 | potions | A cheaper HP potion while someone heals and nobody died in the last 3 h. A potion you picked yourself is left alone. |
@@ -222,7 +222,7 @@ Buy order the script uses: value per zeny, where value = what the node does for 
 Script (features `codex`, `talents`, `sell`):
 1. Every 10 min: open Codex → "turn in on all hunts" → equipment tab → "turn in to all sets". These are the game's own buttons.
 2. Open paid tiers only when cash is **rich**, for the current map or when ≥ 50% of the materials are in your bag, and only if earning the price (plus the materials' sale value) takes less time than the bonus saves: cost / zeny per h < hours to Lv 99 × bonus / (100 + exp bonus now). Talents III / IV wait until no such tier is open. From Lv 97, 1,285,000 zeny per character stays in hand for rebirth. Ranked by exp% per zeny together with talent levels.
-3. Gear duplicates are sold by the game's own sell table (it keeps Codex-requested pieces).
+3. Gear duplicates are sold by the game's own sell table (it keeps Codex-requested pieces). Epics go to the fusion pile, which takes no bag room (`docs/notes/P11-bag.md`).
 4. A zeny reserve (setting) is never spent.
 
 Change the plan: edit `DEFAULT_PLAN` in the script (classes + build ids). Build ids: `swordsman_vit, swordsman_agi, crusader_b, paladin, knight_b, lord_knight, acolyte_suporte, priest_b, priest_alt, high_priest, mage_firewall, mage_elemental, wizard_b, wizard_alt, high_wizard, sage_b, professor, archer_double, hunter_b, sniper, merchant_economia, blacksmith_b, whitesmith, thief_agi, assassin_b, assassin_cross` (full list in-game).
