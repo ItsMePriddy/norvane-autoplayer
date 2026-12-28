@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.29.2
+// @version      1.29.3
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.29.2';
+  const VERSION = '1.29.3';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -354,7 +354,9 @@
     }
   }
   async function waitFor(fn, ms = 2500) { const t = Date.now(); while (Date.now() - t < ms) { const v = fn(); if (v) return v; await sleep(120); } return null; }
-  const btnByText = (re, root = document) => $$('button', root).find((b) => visible(b) && re.test(b.textContent.trim()));
+  // A button's own words. The game appends a count or "!" badge inside the button ("Hunt1", "Treasures!"), which hid it from exact matches.
+  const label = (b) => [...b.childNodes].filter((n) => !(n.classList && n.classList.contains('skill-dot'))).map((n) => n.textContent).join('').trim();
+  const btnByText = (re, root = document) => $$('button', root).find((b) => visible(b) && re.test(label(b)));
 
   // Pause UI-driving tasks while the player is clicking around.
   let lastUserInput = 0;
@@ -2506,7 +2508,7 @@
     const btn = cat.querySelector('button') || cat.closest('button') || cat; // the anchor is a wrapper span
     click(btn);
     // Windows under 900 px keep this menu in the page but hidden; its buttons still work.
-    const b = await waitFor(() => btnByText(re) || $$('button', cat).find((x) => x !== btn && re.test(x.textContent.trim())), 1200);
+    const b = await waitFor(() => btnByText(re) || $$('button', cat).find((x) => x !== btn && re.test(label(x))), 1200);
     if (!b) { await closeModals(); return null; }
     if (b.disabled) { click(btn); return false; } // locked: close the menu again
     click(b);
@@ -3064,7 +3066,7 @@
     const tab = btnByText(/^(hunt|caçar)$/i);
     if (!tab) return false;
     click(tab); await sleep(300);
-    const sub = $$('button').filter((b) => visible(b) && /^(hunt|caçada)$/i.test(b.textContent.trim())).pop();
+    const sub = $$('button').filter((b) => visible(b) && /^(hunt|caçada)$/i.test(label(b))).pop();
     if (sub && sub !== tab) { click(sub); }
     const list = await waitFor(() => firstProps('onSelect', (p) => p.rooms), 2000);
     if (!list) { await closeModals(); return null; }
@@ -3164,7 +3166,7 @@
     return out;
   }
   // Narrow windows drop the menus and show plain "Change / Treasures / Queue" buttons beside the map instead.
-  const roomAction = (re) => $$('button.room-action').find((b) => visible(b) && re.test(b.textContent.trim()));
+  const roomAction = (re) => $$('button.room-action').find((b) => visible(b) && re.test(label(b)));
   async function openBossQueue() {
     let q = $('[data-guia=botao-fila]') || roomAction(/^(queue|fila)$/i);
     if (!q) {
@@ -3274,7 +3276,7 @@
   // Narrow window: go to town and press one of its tabs. Seen live: one press of "Leave" can be ignored, and the tabs are
   // hidden (but work) while the bar at the bottom shows party, inventory or earnings.
   async function townTab(re) {
-    const tab = () => $$('button.cidade-aba').find((q) => re.test(q.textContent.trim()));
+    const tab = () => $$('button.cidade-aba').find((q) => re.test(label(q)));
     for (let i = 0; i < 3 && !tab(); i++) { click($('[data-guia=cidade]')); await waitFor(tab, 2500); }
     return click(tab());
   }
@@ -3350,7 +3352,7 @@
     let h = firstProps('onExplorar', (p) => p.party);
     if (!h) {
       const g = $('[data-guia=aba-mapas]'); if (g) { click(g.matches('button') ? g : g.querySelector('button') || g); await sleep(300); }
-      const b = roomAction(/^(treasures?|tesouros?)$/i) || $$('button').filter((x) => visible(x) && /^(treasures?|treasure maps?|tesouros)$/i.test(x.textContent.trim())).pop(); if (!b) { log('treasure: the menu entry was not found'); await closeModals(); return; }
+      const b = roomAction(/^(treasures?|tesouros?)$/i) || $$('button').filter((x) => visible(x) && /^(treasures?|treasure maps?|tesouros)$/i.test(label(x))).pop(); if (!b) { log('treasure: the menu entry was not found'); await closeModals(); return; }
       click(b); h = await waitFor(() => firstProps('onExplorar', (p) => p.party), 1500); if (!h) { await closeModals(); return; }
     }
     mem.treasure = { t: Date.now(), shards: shards(false) }; mem.treasureAt = Date.now(); saveMem();

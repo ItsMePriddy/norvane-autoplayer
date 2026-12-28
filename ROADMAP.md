@@ -85,6 +85,7 @@ Goal: Lv 99, full gear, then rebirth, as fast as possible; then alts to fill the
 - [x] The bag empties itself of old +4 and carded gear: 200 to 103 of 210 places on the real save; full sets stay on in wide windows (v1.29.0, note P11-bag)
 - [x] Boss queue no longer blocked for hours by one boss whose win was timed while the computer slept (v1.29.1, note P12-boss-queue-and-next)
 - [x] Audit on the game update of 12-27 (bundle index-mikzbxcl), homunculus choice, wrong rebirth text for extra characters (v1.29.2, note P13-audit-homunculus)
+- [x] v1.29.3: menu buttons are found when the game adds a count badge. With 50 of 50 Treasure Maps the script could neither change map nor run a Treasure Map ([note](docs/notes/P14-badge-buttons.md))
 - [ ] The player decides: talent page V (276M zeny, paid for on `novus`) after 99 (note P10-reborn-party)
 
 ## Ranked findings
