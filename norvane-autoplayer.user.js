@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.29.1
+// @version      1.29.2
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.29.1';
+  const VERSION = '1.29.2';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -3680,7 +3680,7 @@
     else if (m.jobId === 'novice') next = pl === SUPER ? { text: `Lv ${SUPER_LV} → Super Novice`, eta: maxEta(toLv(SUPER_LV), toJob(10)) } : { text: pl ? `Job 10 → ${title(pl.first)} trial` : 'Job 10 → job change (not in plan: yours)', eta: toJob(10) };
     else if (FIRST_JOBS.includes(m.jobId)) next = { text: pl ? `Job 50 → ${title(pl.second)} trial` : 'Job 50 → 2nd class (not in plan: yours)', eta: toJob(50) };
     else if (m.jobId === 'super_novice') next = { text: `Lv ${MAX_BASE} / Job ${mj} (max, no rebirth)`, eta: maxEta(toLv(MAX_BASE), toJob(mj)) };
-    else if (!m.renascido) next = { text: `Lv 99 + Job 50 → rebirth trial${cfg.features.rebirth ? '' : ' (switch off: yours)'}`, eta: maxEta(toLv(MAX_BASE), toJob(50)) };
+    else if (!m.renascido) next = { text: `Lv 99 + Job 50 → rebirth trial${!cfg.features.rebirth ? ' (switch off: yours)' : isAlt(m) ? ' (extra character: yours to start)' : ''}`, eta: maxEta(toLv(MAX_BASE), toJob(50)) };
     else next = { text: `Lv ${MAX_BASE} / Job ${mj} (max)`, eta: maxEta(toLv(MAX_BASE), toJob(mj)) };
     return {
       m, pl, r, next, gear: gearOf(m), maxJob: mj, toLv, toJob,
@@ -3723,7 +3723,7 @@
         if (pl === SUPER && m.jobId === 'novice') out.push({ eta: m.level >= SUPER_LV && m.jobLevel >= 10 ? 0 : null, text: `${esc(m.name)} stays a Novice until Lv ${SUPER_LV}, then Super Novice` });
         else if (m.jobId === 'novice' && m.jobLevel >= 10) out.push({ eta: 0, text: pl ? `Start ${title(pl.first)} trial for ${esc(m.name)}` : `${esc(m.name)} can change job (not in plan: yours)` });
         else if (FIRST_JOBS.includes(m.jobId) && m.jobLevel >= 50) out.push({ eta: 0, text: pl ? `Start ${title(pl.second)} trial for ${esc(m.name)}` : `${esc(m.name)} can take a 2nd class (yours)` });
-        else if (isSecond(m.jobId) && !m.renascido && m.level >= 99 && m.jobLevel >= 50) out.push({ eta: 0, text: F.rebirth ? ((rebirthNext() || {}).id === m.id ? `Start rebirth trial for ${esc(m.name)}` : `${esc(m.name)} waits for its turn to be reborn (one at a time)`) : `${esc(m.name)} can take the rebirth trial: switch on "rebirth" in Settings or start it yourself` });
+        else if (isSecond(m.jobId) && !m.renascido && m.level >= 99 && m.jobLevel >= 50) out.push({ eta: 0, text: F.rebirth && isAlt(m) ? `${esc(m.name)} stays Lv 99 on the bench: the script only rebirths the six of the plan. To rebirth it, start its trial yourself` : F.rebirth ? ((rebirthNext() || {}).id === m.id ? `Start rebirth trial for ${esc(m.name)}` : `${esc(m.name)} waits for its turn to be reborn (one at a time)`) : `${esc(m.name)} can take the rebirth trial: switch on "rebirth" in Settings or start it yourself` });
       }
       if (F.builds && m.escolhaDeBuildPendente) out.push({ eta: 0, text: `Pick a build for ${esc(m.name)}` });
     }

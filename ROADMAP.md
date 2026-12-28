@@ -84,6 +84,7 @@ Goal: Lv 99, full gear, then rebirth, as fast as possible; then alts to fill the
 - [x] Reborn party measured: Wizards on the area build (+32% kills, 4 to 6 rounds), the others stay; the best exp map is no longer guessed too low to be visited; plan after 99 (v1.28.0, note P10-reborn-party)
 - [x] The bag empties itself of old +4 and carded gear: 200 to 103 of 210 places on the real save; full sets stay on in wide windows (v1.29.0, note P11-bag)
 - [x] Boss queue no longer blocked for hours by one boss whose win was timed while the computer slept (v1.29.1, note P12-boss-queue-and-next)
+- [x] Audit on the game update of 12-27 (bundle index-mikzbxcl), homunculus choice, wrong rebirth text for extra characters (v1.29.2, note P13-audit-homunculus)
 - [ ] The player decides: talent page V (276M zeny, paid for on `novus`) after 99 (note P10-reborn-party)
 
 ## Ranked findings
@@ -142,7 +143,7 @@ The complete list, checked against the game's code, is in MECHANICS.md. After a 
 | [~] | Dailies, weeklies, presence, season pass | v1.9.1: map follows open dailies (kill in map / race / element, collect); v1.10.3: fastest map; v1.10.4: the Codex leaves the items a daily is collecting. Weekly "12 dailies" pays 2.98M z + 8 gift boxes, so finish 3 a day. A swap costs 500 z x highest level: never clicked (its button looks like a claim button!). Attendance pays itself; season pass claimed since v1.10.1. All 3 dailies of the first day done live |
 | [ ] | Tower, relics | from Lv 70 |
 | [x] | Arena | v1.18.0, asked for by the player: 5 fights a day, 1 MVP coin and 20k z per win. Game's simulator, Lv 66: every team of three beat bots 10 of 10; Crusader + Wizard + Knight or Hunter also won 4 of 4 against player teams. Redraws for bots up to 4 times. Opening it sends the party to town for the few minutes it takes. Tested on a mock window, not live yet |
-| [-] | Homunculus | Alchemists only, none in the plan |
+| [-] | Homunculus | Keep the Vanilmirth; no gain from switching (note P13) |
 | [x] | Offline map, hunt route | offline hunting uses the last map hunted, which the script picks; best left unset. The route only rotates maps on a timer: not needed |
 | [-] | Chat, donations, account, party slots over 100k | the player's call |
 

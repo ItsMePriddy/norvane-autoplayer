@@ -36,7 +36,7 @@ late talent.
 | [-] | Recycle spare costumes | max(1000, lv^2 x 5) = 25k z at Lv 70, under a minute of income; duplicates only come from random boxes | `reciclarCostume` `reciclarRepetidos` |
 | [x] | Pets (game 1.1.0) | v1.27.0: handed out, bonuses chosen, tamer orders and challenges taken; never released, no map chosen for them. Six pets at the top level are a tie on L2 (note P9-pets-super-novice), so this is housekeeping | `guide-pets` `botao-pets` `equiparPet` `guardarPet` `escolherBonusDoPet` `escolherAparenciaDoPet` `aceitarEncomenda` `entregarEncomenda` `onEquipar` `onGuardar` `onSoltar` `onBonus` `onNome` `onAparencia` `onAceitar` `onDesafio` `pets` `ovos` `encomenda` `amizadeDosPets` `bonusDosPets` `desafiosDePet` `brutosOffline` |
 | [~] | Super Novice (game 1.2.0, a Novice's choice from Lv 45) | v1.27.0: switch `superNovice`, off by default: 11-13% fewer kills than the Hunter it would replace (same note), so only ever an extra character | `super_novice` |
-| [-] | Homunculus | Alchemists only; none in the plan | `botao-homunculo` `escolherHomunculo` `evoluirHomunculo` `usarSkillDoHomunculo` `usarMoonlight` |
+| [-] | Homunculus | The game levels and evolves it (Lv 50) by itself. Vanilmirth and Filir tie, Lif and Amistr are far behind; 3-4% of the party's damage, so the script never switches it (note P13) | `botao-homunculo` `escolherHomunculo` `evoluirHomunculo` `usarSkillDoHomunculo` `usarMoonlight` |
 
 ## Gear and items
 
