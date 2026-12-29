@@ -97,6 +97,7 @@ Goal: Lv 99, full gear, then rebirth, as fast as possible; then alts to fill the
 - [x] v1.30.1 Endless node: 20 points in INT. A dealer's set needed no change: the Storm Wizard moved to 10 Zenith pieces by itself once its Zenith weapon was legendary (L1, 12-28)
 - [x] v1.31.0 MVP coins buy the two extra Tower charges a day; Tower coins finish the skill relics, then refine (the order was already so); Arena team Paladin + High Wizard + Professor
 - [x] v1.32.0 Piece boxes fill the gear Codex; dishes and potions measured, not used (`docs/notes/P16-boxes-and-food.md`)
+- [x] Auto attack parties at 99/70 with potions and endgame gear: no gain over the caster party (`docs/notes/P17-auto-attack-parties.md`)
 
 ## Ranked findings
 
