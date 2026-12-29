@@ -23,6 +23,6 @@
 
 **Decision.** Keep the caster party. No Assassin or Monk is levelled for it.
 
-**Script change.** None.
+**Script change.** v1.32.1: the Tower strength counts worn gear too (`gearPower`), so better weapons lead to a new climb. Tests in `simtower.js`; L2 `c-1321.js`: the climb started.
 
-**Open.** Two rounds of hunting only exclude a big difference. The Tower strength the script compares counts levels and relics, not gear or Codex, so it does not climb again after better weapons.
+**Open.** Two rounds of hunting only exclude a big difference. The Tower strength leaves out the Codex damage.

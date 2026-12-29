@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.32.0
+// @version      1.32.1
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.32.0';
+  const VERSION = '1.32.1';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -3472,7 +3472,7 @@
   // A run takes 1 of 2 charges (one per 12 h). "Climb" pays the floors up to 10 below the record without fighting
   // and plays the rest live; "Collect" pays the whole record. The climbers leave the hunt for the run. A wipe costs
   // exp and zeny; leaving by the town button costs nothing and keeps what was paid and the record.
-  const TOWER_LV = 70, TOWER_GAIN = 6 /* levels, relics counted half: a climb costs about 10 min of hunting */, TOWER_ORDER = ['priest', 'crusader', 'wizard', 'knight', 'hunter']; // measured: with the Crusader record 34, with a Hunter 29
+  const TOWER_LV = 70, TOWER_GAIN = 6 /* levels; relics counted half, gear in gearPower: a climb costs about 10 min of hunting */, TOWER_ORDER = ['priest', 'crusader', 'wizard', 'knight', 'hunter']; // measured: with the Crusader record 34, with a Hunter 29
   // The Tower and relics open by level (70), not through party.abertos.
   const towerOpen = () => { const p = party(); return Math.max(p.nivelMaisAlto || 0, ...p.members.map((m) => m.level)) >= TOWER_LV; };
   function towerCharges(t = party().torre || {}, now = Date.now()) {
@@ -3494,8 +3494,10 @@
       .filter((m) => !seen.has(m.jobId) && seen.add(m.jobId)).slice(0, Math.max(1, Math.min(3, p.slots))).map((m) => m.id);
   }
   const relicCount = (m) => Object.values(m.reliquias || {}).reduce((a, r) => a + 1 + (r.especial ? 4 : 0) + (r.refino || 0) * 0.2, 0);
-  // How much stronger the climbers are than at the last climb: levels plus relics.
-  const towerStrength = (ids) => Math.round(party().members.filter((m) => ids.includes(m.id)).reduce((a, m) => a + m.level + relicCount(m) / 2, 0));
+  // Worn set pieces in the same points: a weapon counts 2 per rarity and 3 per family, any other piece a tenth of that.
+  const gearPower = (m) => Object.keys(m.equipped || {}).reduce((a, s) => { const e = wornIn(m, s), x = e && setOf(e.itemId); return a + (x ? (2 * RARITIES.indexOf(e.rarity) + 3 * x.fam) * (s === 'weapon' ? 1 : 0.1) : 0); }, 0);
+  // How much stronger the climbers are than at the last climb: levels, relics and gear.
+  const towerStrength = (ids) => Math.round(party().members.filter((m) => ids.includes(m.id)).reduce((a, m) => a + m.level + relicCount(m) / 2 + gearPower(m), 0));
   // What a charge would be spent on now: { mode: 'subir' | 'coletar', ids } or { mode: null, why }.
   function towerPlan() {
     const p = party(), t = p.torre || {}, rec = t.recorde || 0, ids = towerTeam(), no = (why) => ({ mode: null, why, ids });
