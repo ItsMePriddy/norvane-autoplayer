@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.30.0
+// @version      1.30.1
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.30.0';
+  const VERSION = '1.30.1';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -2631,11 +2631,32 @@
     const levels = Object.values(lv).reduce((a, x) => a + x, 0);
     return { list, best, next: best && !block ? best : null, block, rc, pageOpen, levels };
   }
+  // The endless node under page V: 20 points at most, point n costs n x 100 essence and no zeny, +1 to one stat for everybody. INT gave
+  // casters 1-2%, every other stat 0-2% (P15), so it is bought for parties led by casters. Points already placed are never moved.
+  const ENDLESS = 'p5_sem_fim', ENDLESS_MAX = 20, ENDLESS_NEED = { p5_aura: 7, p5_carta_mvp: 10, p5_moeda_mvp: 10 };
+  function endlessPlan() {
+    const p = party(), lv = p.talentos || {}, have = lv[ENDLESS] || 0, placed = Object.values(p.talentosAtributos || {}).reduce((a, x) => a + x, 0), rc = roleCounts();
+    if (Object.entries(ENDLESS_NEED).some(([k, n]) => (lv[k] || 0) < n) || rc.conjurador <= rc.fisico) return null;
+    const free = have > placed, cost = free ? 0 : 100 * (have + 1); if (!free && have >= ENDLESS_MAX) return null;
+    return { have, placed, free, cost, go: essence() >= cost && !((mem.talSkip || {})[ENDLESS] > Date.now()) };
+  }
+  async function buyEndless() {
+    const e0 = essence(), n0 = (endlessPlan() || {}).placed;
+    for (let i = 0; i < ENDLESS_MAX; i++) {
+      const x = endlessPlan(), h = x && x.go && firstProps('onEvoluirSemFim'); if (!h) break;
+      h.onEvoluirSemFim('int'); await sleep(150);
+      if (Object.values(party().talentosAtributos || {}).reduce((a, q) => a + q, 0) <= x.placed) { mem.talSkip = mem.talSkip || {}; mem.talSkip[ENDLESS] = Date.now() + 30 * 60000; saveMem(); log('talents: an endless point was refused by the game; skipped for 30 min'); break; }
+    }
+    const n = Object.values(party().talentosAtributos || {}).reduce((a, q) => a + q, 0) - n0;
+    if (n > 0) log(`talents: ${n} endless point${n > 1 ? 's' : ''} in INT for ${fmtN(e0 - essence())} essence (${n0 + n}/${ENDLESS_MAX})`);
+  }
   async function taskTalents() {
     if (anyModalOpen() || userBusy()) return;
     if (mem.talentsLocked > Date.now() || !due('talents', 120000)) return;
-    if (!talentPlan().next) return;
-    const w = await openCatalog(/^talent/i, 'onEvoluir');
+    const endless = () => { const x = !talentPlan().best && endlessPlan(); return x && x.go; };
+    if (!talentPlan().next && !endless()) return;
+    const side = $('[data-guia=botao-talentos]'); let w; // since game 1.2.5 in the side bar, before that in the catalogue menu
+    if (side && !side.disabled) { click(side); w = await waitFor(() => firstProps('onEvoluir'), 2000); if (!w) await closeModals(); } else w = await openCatalog(/^talent/i, 'onEvoluir');
     if (w === false) { mem.talentsLocked = Date.now() + 10 * 60000; saveMem(); }
     if (!w) { lastRun.talents = 0; return; }
     for (let i = 0; i < 8; i++) {
@@ -2647,6 +2668,7 @@
         log(`talents: ${TAL_LABEL[tp.next.n.ty]} (page ${tp.next.n.pg + 1}) → ${before + 1}/${tp.next.n.max} for ${fmtN(tp.next.z)} z + ${tp.next.e} essence`);
       } else { mem.talSkip = mem.talSkip || {}; mem.talSkip[id] = Date.now() + 30 * 60000; saveMem(); log(`talents: ${id} refused by the game; skipped for 30 min`); break; }
     }
+    if (endless()) await buyEndless();
     await closeModals();
   }
 
@@ -4048,12 +4070,12 @@
     h += rowT('rule', mc.reason ? `wanted: ${esc(mc.reason)}${mc.block ? ` · <span class="n-warn">${esc(mc.block)}</span>` : mc.left >= 3600 ? ' · topped up below 1 h' : ''}` : (cfg.features.mercenary ? 'not needed: the field has a healer' : 'feature off'));
     h += '<div class="n-dim">Heals ~6.3 × top level HP every 4 s, buffs Blessing / Increase AGI if nobody has them. No party slot. A Priest out-heals her several times over.</div>';
     // Talents
-    const tp = talentPlan(); const rc = tp.rc;
+    const tp = talentPlan(); const rc = tp.rc, en = !tp.best && endlessPlan();
     h += '<h4>Talents</h4>';
     if (mem.talentsLocked > now) h += rowT('', '<span class="n-dim">locked in game (opens at party Lv 30, or by NPC request); checked every 10 min</span>');
     h += rowT('owned', `${tp.levels} levels · essence ${fmtN(essence())} · pages open: ${tp.pageOpen.map((o, i) => o ? ['I', 'II', 'III', 'IV'][i] : null).filter(Boolean).join(', ')}`);
     h += rowT('roles', `Physical ${rc.fisico} · Caster ${rc.conjurador} · Support ${rc.suporte} · Tank ${rc.tank} <span class="n-dim">(field + plan characters still missing)</span>`);
-    h += rowT('next', tp.best ? `<b>${TAL_LABEL[tp.best.n.ty]}</b> page ${tp.best.n.pg + 1} (${tp.best.lv}/${tp.best.n.max}) · ${fmtN(tp.best.z)} z + ${tp.best.e} essence${tp.block ? ` · <span class="n-warn">${esc(tp.block)}</span>` : ''}` : tp.block || 'everything open is maxed');
+    h += rowT('next', tp.best ? `<b>${TAL_LABEL[tp.best.n.ty]}</b> page ${tp.best.n.pg + 1} (${tp.best.lv}/${tp.best.n.max}) · ${fmtN(tp.best.z)} z + ${tp.best.e} essence${tp.block ? ` · <span class="n-warn">${esc(tp.block)}</span>` : ''}` : tp.block || (en ? `endless point ${en.placed + 1}/${ENDLESS_MAX} in INT · ${fmtN(en.cost)} essence (have ${fmtN(essence())})` : 'everything open is maxed'));
     h += '<table><tr><th>Buy order</th><th>Lv</th><th>Value</th><th>Cost</th></tr>' + tp.list.slice(0, 6).map((x) => `<tr><td>${TAL_LABEL[x.n.ty]} <span class="n-dim">p${x.n.pg + 1} ${x.n.id.split('_').slice(1).join('_')}</span></td><td>${x.lv}/${x.n.max}</td><td>${x.v.toFixed(2)}</td><td>${fmtN(x.z)}</td></tr>`).join('') + '</table>';
     h += '<div class="n-dim">Value ≈ % party power per level for your roles (stars +0.5% per role member). A first level also counts half of what it unlocks.</div>';
     // Codex
@@ -4208,7 +4230,7 @@
   }
   if (window.NVA && window.NVA.stop) window.NVA.stop(); // re-injection replaces the old instance
   window.NVA = {
-    towerWatch, towerPlan, towerTeam, towerCharges, relicNext, state: S, phase, decideRoom, objectives, trackerLines, forecast, mapContext, talentPlan, mercWants, cash, refinePlan, bossPlan, setBossRooms: (x) => { bossRooms = x; }, partyDps, treasurePlan, bestiaryDue, bestiaryPick, modeHabit, modeScores, modeLine, dailyPick, cardPlan, petPlan, enchPlan, enchText, arenaTeam, arenaReady, cardValue, forgePlan, forgeStep, forgeText, gearCodex, codexPicks, potionWant, spWant, modeTarget, modeRec, trackMode, mapValue, estimate, materialKeep, data, partyWants, planSlots, skillsDiff, wantedRotation, planBuild, codex: () => codexSnap, lastRun, config: cfg, memory: mem, log: logLines, tick, propsWith, version: VERSION,
+    towerWatch, towerPlan, towerTeam, towerCharges, relicNext, state: S, phase, decideRoom, objectives, trackerLines, forecast, mapContext, talentPlan, mercWants, cash, refinePlan, endlessPlan, bossPlan, setBossRooms: (x) => { bossRooms = x; }, partyDps, treasurePlan, bestiaryDue, bestiaryPick, modeHabit, modeScores, modeLine, dailyPick, cardPlan, petPlan, enchPlan, enchText, arenaTeam, arenaReady, cardValue, forgePlan, forgeStep, forgeText, gearCodex, codexPicks, potionWant, spWant, modeTarget, modeRec, trackMode, mapValue, estimate, materialKeep, data, partyWants, planSlots, skillsDiff, wantedRotation, planBuild, codex: () => codexSnap, lastRun, config: cfg, memory: mem, log: logLines, tick, propsWith, version: VERSION,
     stop() { timers.forEach((off) => off()); const el = document.getElementById('nva-panel'); if (el) el.remove(); },
   };
   boot();

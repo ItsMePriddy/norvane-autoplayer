@@ -94,7 +94,7 @@ Goal: Lv 99, full gear, then rebirth, as fast as possible; then alts to fill the
 - [x] v1.29.4 Forge: weapon types outside the ten set slots count as spare, so the best weapons can become legendary and the bag empties
 - [x] v1.29.5, v1.29.6 Bosses: the game's own level gate (never above 99), and a rule that lets Hydrolancer through: four new boss pages; a quick new fight goes before collecting
 - [x] v1.30.0 Map and hunting mode by net zeny once every field member is at 99 and the last job level; Codex map tiers (exp only) at most 6 min of income each
-- [ ] Endless node: 20 points in INT; a dealer's set may move up a family together with its weapon
+- [x] v1.30.1 Endless node: 20 points in INT. A dealer's set needed no change: the Storm Wizard moved to 10 Zenith pieces by itself once its Zenith weapon was legendary (L1, 12-28)
 - [ ] MVP coins buy the two extra Tower charges a day; Tower coins finish the skill relics, then refine; Arena team Paladin + High Wizard + Professor
 
 ## Ranked findings
