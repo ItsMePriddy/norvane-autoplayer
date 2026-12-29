@@ -18,7 +18,10 @@ Attack speed and element potions bring today's six nothing; dishes bring a tie.
 * Dishes, +5: INT +0.5% on casters, STR +0.3% and DEX +3% on the Knight without a Priest, else within noise. Price 10k for 30 min.
 * Code: the game's auto-buy (`comidaAutomatica`) only checks zeny >= price, so it ignores the script's reserve. The player's present choice costs about 0.1M/h of 49M/h.
 
-**Decision.** Boxes into the Codex, most value per box first. No food by the script; the player's own auto-buy is left alone.
+**Evidence: the Knight's seat** (L2, `c-1320s.js`, Floating Nest, Spread, 3 rounds of 5 min, potions on)
+* Million zeny per hour, today's six 46 50 58, Assassin Cross for the Knight 53 51 49; thousand kills per hour 62 64 63 against 61 62 58. A tie: hunting waits for monsters, not for damage.
+
+**Decision.** The six and their stat points stay. Boxes into the Codex, most value per box first. No food by the script; the player's own auto-buy is left alone.
 
 **Script change.** v1.32.0: `boxPlan` spreads the boxes over the open sets. `taskCodex` opens uncommon pieces and hands them in, and opens up to five paid tiers a run when boxes cover half; `taskForge` makes the rare ones, 20 a run. Test `simbox.js`; L2 `c-1320.js`.
 
