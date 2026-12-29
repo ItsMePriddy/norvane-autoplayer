@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.29.5
+// @version      1.29.6
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.29.5';
+  const VERSION = '1.29.6';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -3131,6 +3131,8 @@
   const SLOW_COLLECT = 600;
   const slowCollect = (id) => ((party().vitoriasNosChefes || {})[id] || 0) / 2 > SLOW_COLLECT;
   const QUICK_RISK = 0.35;
+  // With 90+ beaten bosses one is ready at nearly every check, so a new fight would wait forever (seen live, 12-28). Under a minute it goes first.
+  const fightFirst = (b) => !!b.fight && !b.fight.trial && b.fight.secs <= 60;
   function bossPlan() {
     const p = party(); const out = { collect: [], fight: null, next: 0 };
     if (!bossRooms || !(p.abertos || []).includes('miniboss')) return out;
@@ -3231,7 +3233,7 @@
     bossRooms = {};
     for (const [id, q] of Object.entries(h.mvpRooms)) { const m = h.monstros[q.mvpMonsterId]; if (m && !q.soDaTorre) bossRooms[id] = { mid: q.mvpMonsterId, name: m.name || id, level: m.level || 1, hp: m.hp, atk: m.atk, matk: m.matk, mvp: !!m.isMvp, pierce: (m.skills || []).some((k) => k.ignoraDefesa && !k.magica && k.tipo === 'golpe') }; }
     const b = bossPlan();
-    if (b.collect.length) { b.collect.splice(5); /* the queue holds 5 */ h.onCacar(b.collect, false); log(`boss: collecting ${b.collect.map((id) => bossRooms[id].name).join(', ')} while hunting`); }
+    if (b.collect.length && !(fightFirst(b) && !busy())) { b.collect.splice(5); /* the queue holds 5 */ h.onCacar(b.collect, false); log(`boss: collecting ${b.collect.map((id) => bossRooms[id].name).join(', ')} while hunting`); }
     else if (b.fight && (b.fight.trial || !busy()) && cfg.features.skills && fieldMembers().some(bossProfileDiff) && due('bossProf', 600000)) { await bossProfiles(fieldMembers()); delete lastRun.bosses; return; } // then the fight
     else if (b.fight && (b.fight.trial || !busy())) {
       const f = b.fight, mid = f.trial || f.again ? bossRooms[f.id].mid : undefined, collects = party().modoDaFila !== 'lutar';
@@ -3761,7 +3763,7 @@
     if (w.wantLeader) out.push({ eta: nextRun('party'), text: w.leadTo ? `${esc(w.low.name)} leads for 65% exp (level gap ${w.gap})` : 'Back to even exp split' });
     if (F.equip) out.push({ eta: nextRun('equip'), text: 'Equip best', routine: true });
     if (F.materials) out.push({ eta: nextRun('materials'), text: 'Sell materials', routine: true });
-    if (F.bosses && bossRooms) { const x = bossPlan(); if (x.collect.length || x.fight) out.push({ eta: nextRun('bosses'), text: x.collect.length ? `Collect ${x.collect.length} beaten boss${x.collect.length > 1 ? 'es' : ''}` : `Fight ${esc(bossRooms[x.fight.id].name)}` }); }
+    if (F.bosses && bossRooms) { const x = bossPlan(); if (x.collect.length || x.fight) out.push({ eta: nextRun('bosses'), text: x.collect.length && !fightFirst(x) ? `Collect ${x.collect.length} beaten boss${x.collect.length > 1 ? 'es' : ''}` : `Fight ${esc(bossRooms[x.fight.id].name)}` }); }
     if (F.forge && forgeOpen() && roomsLive) { const x = forgeStep(forgePlan()); if (x) out.push({ eta: nextRun('forge'), text: `Forge: ${esc(forgeText(x))}` }); }
     if (F.enchant && data()) { const x = enchPlan(), y = x.next || x.wait; if (y) out.push({ eta: x.next ? nextRun('enchant') : null, text: `${esc(y.m.name)}: ${esc(enchText(y))}${x.next ? '' : ' (waiting for zeny)'}` }); }
     if (F.pets && data()) { const x = petPlan(); if (petWork(x)) out.push({ eta: nextRun('pets'), text: 'Pets: ' + [x.claim.length && 'claim a challenge egg', x.deliver && 'collect the ordered egg', x.order.length && petOrderDue() && 'order an egg', x.give.length && `hand out ${x.give.length}`, x.bonus.length && `set ${x.bonus.length} bonus${x.bonus.length > 1 ? 'es' : ''}`].filter(Boolean).join(', ') }); }
