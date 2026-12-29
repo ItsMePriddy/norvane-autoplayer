@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.29.4
+// @version      1.29.5
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.29.4';
+  const VERSION = '1.29.5';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -3130,6 +3130,7 @@
   // stored as hours, and its collection then blocks the whole queue that long (seen live: 3.5 h). Such a boss is fought again instead.
   const SLOW_COLLECT = 600;
   const slowCollect = (id) => ((party().vitoriasNosChefes || {})[id] || 0) / 2 > SLOW_COLLECT;
+  const QUICK_RISK = 0.35;
   function bossPlan() {
     const p = party(); const out = { collect: [], fight: null, next: 0 };
     if (!bossRooms || !(p.abertos || []).includes('miniboss')) return out;
@@ -3138,7 +3139,7 @@
     const fee = 500 * fieldMembers().reduce((a, m) => a + (m.level || 1), 0), cands = [], trials = [];
     const trial = cfg.features.rebirth && p.members.some((m) => onTrial(m) && !trialDone(m));
     for (const [id, b] of Object.entries(bossRooms)) {
-      if (b.level - 3 > top || (b.mvp && !(p.abertos || []).includes('mvp'))) continue;
+      if (Math.min(MAX_BASE, b.level - 3) > top || (b.mvp && !(p.abertos || []).includes('mvp'))) continue;
       const wait = (cd[id] || 0) - t, forTrial = trial && b.mvp && b.level >= TRIAL_LV, beaten = won[id] !== undefined;
       const again = beaten && wait <= 0 && slowCollect(id);
       if (beaten && wait <= 0 && !again) { out.collect.push(id); continue; } // collecting counts for the trial too
@@ -3151,9 +3152,11 @@
       // fight, a loss costs about 8 min, so those get one try an hour once no safe boss is left. Without a healer: half.
       // A full wipe also takes 500 zeny per level of the whole party: harder ones wait until that is under a fifth of the zeny.
       const hit = bossHit(b, tank), risk = hit / (tank.maxHp || 1) * (healer ? 1 : 2);
+      // A capped party that ends the fight within a minute may take more: Hydrolancer (32%) was won 14 of 14 times, no deaths.
+      const quick = top >= MAX_BASE && b.hp / dps <= 60;
       // The trial's own MVP may be harder, but never when a full wipe costs over a fifth of the zeny. A cooling one
       // is fought "for the trial only" (no loot, no cooldown).
-      if (!dps || b.hp / dps > 480 || risk > (forTrial ? TRIAL_RISK : 0.21)) continue;
+      if (!dps || b.hp / dps > 480 || risk > (forTrial ? TRIAL_RISK : quick ? QUICK_RISK : 0.21)) continue;
       if (forTrial ? p.zeny < fee * 5 || (!beaten && risk > 0.08 && Date.now() - (mem.bossTryAt || 0) < 3600e3) : risk > 0.08 && (Date.now() - (mem.bossTryAt || 0) < 3600e3 || p.zeny < fee * 5)) continue;
       const c = { id, secs: Math.round(b.hp / dps), danger: hit * b.hp, risky: risk > 0.08 && (!beaten || again), ...(again ? { again } : {}) };
       if (forTrial) trials.push({ ...c, trial: true, quiet: wait > 0, beaten }); else cands.push(c);

@@ -28,6 +28,9 @@ that was untested. No new character is needed for bosses, Arena or Tower; what i
 
 **Decision.** Keep the six, add no character. Spend in this order: weapons, bosses, endless points in INT, Tower charges into relics.
 
-**Script change.** None yet; the releases are Phase 8 in ROADMAP.md, for the player to approve.
+**Script change.**
+* v1.29.4: `noteSetPieces` notes the arrival of every set piece. L2, 5 min: two damage weapons became legendary, 34 pieces dismantled, bag 328 to 235. Test `simspare.js` (the old bag test set the arrival times by hand and hid the bug).
+* v1.29.5: the game opens a boss room at min(99, level - 3); the script lacked the 99. A capped party that needs a minute or less may take a hit of up to 35%. L2, script on: all four won on the first try, 12-20 s, no deaths (Bangungot: someone down to 5% HP). Test `simbosscap.js`.
+* The other three releases are open in ROADMAP.md, Phase 8.
 
 **Open.** Tower teams ran once each: the gap between the two Wizards is a tie. Whether legendary weapons raise kills per hour is not measured (hunting on Fortress is not limited by damage, P12). Relic refining past +3 is not measured.
