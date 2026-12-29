@@ -20,7 +20,7 @@ late talent.
 | [-] | Set piece box (`comprarCaixa`, `abrirCaixaDaMochila`) | 5 | always uncommon; the forge makes better pieces |
 | [-] | Treasure Map (`comprarMapaDoTesouro`) | 4 | champions drop more than get used |
 | [-] | 10 Elunium, Oridecon, Phracon or Emveretarcon (`buyEquipmentWithCoins`) | 1 | the party has a surplus |
-| [ ] | Tower charge for MVP coins | 10, then 20, twice a day: about 340 Tower coins or more each at record 114. Planned, 3,300 coins lie idle (docs/notes/P15-endgame.md) | `onComprarCarga` |
+| [x] | Tower charge for MVP coins | 10, then 20, twice a day: about 400 Tower coins each at record 114, bought while a relic still needs them; 100 coins stay (docs/notes/P15-endgame.md) | `onComprarCarga` |
 
 ## Growth
 

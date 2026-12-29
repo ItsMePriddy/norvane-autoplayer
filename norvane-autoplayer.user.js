@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.30.1
+// @version      1.31.0
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.30.1';
+  const VERSION = '1.31.0';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -3309,13 +3309,18 @@
   // 4 of 4 against mixed player teams. Only the game's own buttons are pressed: it works out and reports each result.
   const ARENA_ORDER = ['crusader', 'wizard', 'knight', 'hunter', 'priest'];
   const arenaDay = () => new Date().toISOString().slice(0, 10);
-  function arenaTeam() {
-    const p = party(), own = (p.timeDaArena || []).filter((id) => p.members.some((m) => m.id === id && m.level >= 60));
-    if (own.length && own.length === p.timeDaArena.length && String(p.timeDaArena) !== mem.arenaTeam) return own; // the player's choice
-    const rank = (m) => { const i = ARENA_ORDER.indexOf(m.jobId); return isSecond(m.jobId) ? (i < 0 ? 5 : i) : 9; }, seen = new Set();
-    const l = p.members.filter((m) => m.level >= 60 && m.jobId !== 'novice').sort((a, b) => rank(a) - rank(b) || b.level - a.level);
+  // A Professor at 99 takes the Knight's seat: 12 of 12 wins in the game's simulator against 7 of 12 (P15).
+  function arenaPick(prof) {
+    const p = party(), rank = (m) => { const i = ARENA_ORDER.indexOf(m.jobId); return !isSecond(m.jobId) ? 9 : prof && m.jobId === 'sage' && m.renascido && m.level >= MAX_BASE ? 1.5 : i < 0 ? 5 : i; }, seen = new Set();
+    const l = p.members.filter((m) => m.level >= 60 && m.jobId !== 'novice').sort((a, b) => rank(a) - rank(b) || b.level - a.level || !!b.renascido - !!a.renascido);
     const first = l.filter((m) => !seen.has(m.jobId) && seen.add(m.jobId));
     return [...first, ...l.filter((m) => !first.includes(m))].slice(0, 3).map((m) => m.id);
+  }
+  function arenaTeam() {
+    const p = party(), own = (p.timeDaArena || []).filter((id) => p.members.some((m) => m.id === id && m.level >= 60));
+    // Any other team is the player's choice. The script's memory can be lost: its former pick counts as its own.
+    if (own.length && own.length === p.timeDaArena.length && ![mem.arenaTeam, String(arenaPick(false))].includes(String(p.timeDaArena))) return own;
+    return arenaPick(true);
   }
   function arenaReady() {
     return (party().abertos || []).includes('mvp') && mem.arenaDone !== arenaDay() && !(mem.arenaNo > Date.now()) && arenaTeam().length === 3;
@@ -3427,6 +3432,14 @@
     const c = t.cargas; if (!c || c.n >= 2) return c ? c.n : 2;
     return Math.min(2, c.n + Math.floor(Math.max(0, now - c.desde) / 43200000));
   }
+  // MVP coins buy a charge when none is left: 10 for the first of the day (the player's own calendar day), 20 for the second. Only while the
+  // Tower coins still have a relic to go into, and 100 coins stay for enchants, affixes and back costumes.
+  const CHARGE_PRICE = [10, 20], COIN_KEEP = 100;
+  function chargePrice(t = party().torre || {}, d = new Date()) {
+    const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, x = t.reaberturas;
+    const price = CHARGE_PRICE[x && x.dia === day ? x.vezes : 0];
+    return price && towerCharges(t) < 1 && !t.pausada && cfg.features.relics && bagCount('mvp_coin') - price >= COIN_KEEP && relicNext() ? price : 0;
+  }
   // Up to three second classes from Lv 70, each class once: healer, tank, then damage.
   function towerTeam() {
     const p = party(), rank = (m) => { const i = TOWER_ORDER.indexOf(m.jobId); return i < 0 ? 9 : i; }, seen = new Set();
@@ -3441,11 +3454,11 @@
     const p = party(), t = p.torre || {}, rec = t.recorde || 0, ids = towerTeam(), no = (why) => ({ mode: null, why, ids });
     if (!towerOpen()) return no('locked until a character reaches Lv 70');
     if (t.coleta) return no('the Tower is calculating');
-    if (towerCharges(t) < 1) return no('no charge');
+    const buy = chargePrice(t); if (towerCharges(t) < 1 && !buy) return no('no charge');
     const sig = towerStrength(ids), last = mem.tower || {};
     const can = ids.length >= Math.min(3, p.slots) && p.zeny - ids.reduce((a, id) => a + p.members.find((m) => m.id === id).level * 500, 0) >= zenyKeep();
-    if (can && (!rec || !last.sig || sig >= last.sig + TOWER_GAIN)) return { mode: 'subir', ids, sig, why: !rec ? 'first record' : last.sig ? `stronger than at the last climb, record ${rec}` : `not climbed by the script yet, record ${rec}` };
-    if (rec >= 1) return { mode: 'coletar', ids, sig, why: `collect record ${rec}` };
+    if (can && (!rec || !last.sig || sig >= last.sig + TOWER_GAIN)) return { mode: 'subir', ids, sig, buy, why: !rec ? 'first record' : last.sig ? `stronger than at the last climb, record ${rec}` : `not climbed by the script yet, record ${rec}` };
+    if (rec >= 1) return { mode: 'coletar', ids, sig, buy, why: `collect record ${rec}` };
     return no(ids.length < Math.min(3, p.slots) ? 'fewer than three classes at Lv 70' : 'zeny too close to the reserve for a first climb');
   }
   const towerRunning = () => !!S().progress.torre;
@@ -3492,6 +3505,11 @@
     const from = S().progress.roomId;
     const later = async (why, min = 60) => { mem.towerNo = Date.now() + min * 60000; saveMem(); log(`tower: ${why}; next try in ${min} min`); await closeModals(); if (!cfg.features.map && phase() === 'town') await goToRoom(from); };
     let h = await openTower(); if (!h) return later('its window did not open', 10);
+    if (plan.buy) {
+      const c0 = bagCount('mvp_coin'); if (h.onComprarCarga) h.onComprarCarga();
+      if (!(await waitFor(() => towerCharges() >= 1, 2000))) return later('no charge could be bought');
+      log(`tower: bought a charge for ${c0 - bagCount('mvp_coin')} MVP coins (${fmtN(bagCount('mvp_coin'))} left)`); h = (await openTower()) || h;
+    }
     for (let i = 0; i < 3 && plan.mode === 'subir' && bagCount('leaf_of_yggdrasil') < 3 && bagCount('moeda_da_torre') >= 3 && h.onComprarFolha; i++) { h.onComprarFolha(); await sleep(250); h = (await openTower()) || h; }
     const before = towerCharges(), run = { t: Date.now(), mode: plan.mode, ids: plan.ids, rec: (party().torre || {}).recorde || 0, coins: bagCount('moeda_da_torre') };
     mem.tower = Object.assign(mem.tower || {}, { run }, plan.mode === 'subir' ? { sig: plan.sig } : {}); saveMem();
@@ -4230,7 +4248,7 @@
   }
   if (window.NVA && window.NVA.stop) window.NVA.stop(); // re-injection replaces the old instance
   window.NVA = {
-    towerWatch, towerPlan, towerTeam, towerCharges, relicNext, state: S, phase, decideRoom, objectives, trackerLines, forecast, mapContext, talentPlan, mercWants, cash, refinePlan, endlessPlan, bossPlan, setBossRooms: (x) => { bossRooms = x; }, partyDps, treasurePlan, bestiaryDue, bestiaryPick, modeHabit, modeScores, modeLine, dailyPick, cardPlan, petPlan, enchPlan, enchText, arenaTeam, arenaReady, cardValue, forgePlan, forgeStep, forgeText, gearCodex, codexPicks, potionWant, spWant, modeTarget, modeRec, trackMode, mapValue, estimate, materialKeep, data, partyWants, planSlots, skillsDiff, wantedRotation, planBuild, codex: () => codexSnap, lastRun, config: cfg, memory: mem, log: logLines, tick, propsWith, version: VERSION,
+    towerWatch, towerPlan, towerTeam, towerCharges, chargePrice, relicNext, state: S, phase, decideRoom, objectives, trackerLines, forecast, mapContext, talentPlan, mercWants, cash, refinePlan, endlessPlan, bossPlan, setBossRooms: (x) => { bossRooms = x; }, partyDps, treasurePlan, bestiaryDue, bestiaryPick, modeHabit, modeScores, modeLine, dailyPick, cardPlan, petPlan, enchPlan, enchText, arenaTeam, arenaReady, cardValue, forgePlan, forgeStep, forgeText, gearCodex, codexPicks, potionWant, spWant, modeTarget, modeRec, trackMode, mapValue, estimate, materialKeep, data, partyWants, planSlots, skillsDiff, wantedRotation, planBuild, codex: () => codexSnap, lastRun, config: cfg, memory: mem, log: logLines, tick, propsWith, version: VERSION,
     stop() { timers.forEach((off) => off()); const el = document.getElementById('nva-panel'); if (el) el.remove(); },
   };
   boot();
