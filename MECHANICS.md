@@ -20,7 +20,7 @@ late talent.
 | [-] | Set piece box (`comprarCaixa`, `abrirCaixaDaMochila`) | 5 | always uncommon; the forge makes better pieces |
 | [-] | Treasure Map (`comprarMapaDoTesouro`) | 4 | champions drop more than get used |
 | [-] | 10 Elunium, Oridecon, Phracon or Emveretarcon (`buyEquipmentWithCoins`) | 1 | the party has a surplus |
-| [-] | Tower charge above the level cap | 10, then 20: one charge is a few minutes of climbing; the script uses every charge it gets (note P3-tower) |  |
+| [ ] | Tower charge for MVP coins | 10, then 20, twice a day: about 340 Tower coins or more each at record 114. Planned, 3,300 coins lie idle (docs/notes/P15-endgame.md) | `onComprarCarga` |
 
 ## Growth
 
@@ -30,7 +30,7 @@ late talent.
 | [x] | Builds, stats, skills, rotation | custom Wizard build; reborn Wizards on the area build, +32% kills (docs/notes/P10-reborn-party.md); class change window answered | `trocarDeBuild` `guardarBuildPropria` `investirSkillsDaBuild` `botao-status` `botao-skills` |
 | [x] | Character slots | slots over 100k are the player's call | `segundo_personagem` `terceiro_personagem` `quarto_personagem` `quinto_personagem` `sexto_personagem` `buyPartySlot` `comprarVaga` `abrirVagasPeloNivel` `botao-grupo` |
 | [x] | Talents | value per zeny | `talentos` `evoluirTalento` `evoluirTalentoAteOMaximo` `botao-talentos` |
-| [-] | Endless talent (after the tree is full) | the tree is full on the player's save since 12-26. Page V costs 276M z before the first +1 stat; proposed for after Lv 99, the player's call (docs/notes/P10-reborn-party.md). Moving its points is free (game 1.2.2) | `evoluirSemFim` `onRedistribuirSemFim` |
+| [-] | Endless talent (after the tree is full) | page V is full since 12-28. The node stops at 20 points in total, 21,000 essence, no zeny; +1 to one stat for everybody, moving is free. INT planned: +1-2% on casters, the other stats 0-2% (docs/notes/P15-endgame.md) | `evoluirSemFim` `onRedistribuirSemFim` |
 | [~] | Costumes and enchants | v1.17.0, Wizards only: other classes showed no measurable gain | `encantar` `escolherEncanto` `ressortearEncanto` `vestirCostume` `liberarChapeuSimples` `guardarCostume` `sortearCostumeDeChefe` `botao-chapeus-simples` |
 | [-] | Second enchant line | needs 5 different costumes of one slot, up to 60 MVP coins; coins go to the fixed-cast enchants first (+15% on L2) |  |
 | [-] | Recycle spare costumes | max(1000, lv^2 x 5) = 25k z at Lv 70, under a minute of income; duplicates only come from random boxes | `reciclarCostume` `reciclarRepetidos` |
@@ -144,7 +144,9 @@ Details and code evidence: `docs/notes/A1.md` to `A6.md`. Work that follows from
 | [x] | Tower team and mode | best three without a repeated class, climbs or collects (note P3-tower) | `escolhidos` `modo` `companheiros` |
 | [-] | Relic sets: one set is enough at first | `conjuntoDeReliquia` `reliquiasGuardadas` |
 | [-] | Game's own auto Codex and auto food: they ignore the script's reserves | `codexAutomatico` `comidaAutomatica` `comidaAutomaticaPausada` |
-| [-] | Endless attribute talent: needs talent page V, 276M zeny (docs/notes/P10-reborn-party.md) | `talentosAtributos` |
+| [ ] | Endless attribute talent: 20 points, INT planned (docs/notes/P15-endgame.md) | `talentosAtributos` |
+| [-] | Spread hunting: all gather on a champion (game default since 1.2.5) or not: the default stays, not measured | `semJuntarNoCampeao` `onSetJuntarNoCampeao` |
+| [-] | "Where does it drop" link in the bag: opens the item search, for the player | `onOndeCai` |
 
 ## Next, in order
 

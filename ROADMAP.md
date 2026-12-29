@@ -86,7 +86,16 @@ Goal: Lv 99, full gear, then rebirth, as fast as possible; then alts to fill the
 - [x] Boss queue no longer blocked for hours by one boss whose win was timed while the computer slept (v1.29.1, note P12-boss-queue-and-next)
 - [x] Audit on the game update of 12-27 (bundle index-mikzbxcl), homunculus choice, wrong rebirth text for extra characters (v1.29.2, note P13-audit-homunculus)
 - [x] v1.29.3: menu buttons are found when the game adds a count badge. With 50 of 50 Treasure Maps the script could neither change map nor run a Treasure Map ([note](docs/notes/P14-badge-buttons.md))
-- [ ] The player decides: talent page V (276M zeny, paid for on `novus`) after 99 (note P10-reborn-party)
+- [x] Talent page V: bought by the player, only the endless node is left (Phase 8)
+
+## Phase 8: Endgame (all six at 99/70, note P15-endgame)
+
+- [x] Zeny maps, unbeaten bosses, Arena and Tower teams measured; no new character needed
+- [ ] Forge: weapon types outside the ten set slots count as spare, so the best weapons can become legendary and the bag empties
+- [ ] Bosses: no level limit once the party is capped, and a rule that lets Hydrolancer through: four new boss pages
+- [ ] Map choice by zeny once every field member is capped; no more exp tests, Codex tiers judged without the road to 99
+- [ ] Endless node: 20 points in INT; a dealer's set may move up a family together with its weapon
+- [ ] MVP coins buy the two extra Tower charges a day; Tower coins finish the skill relics, then refine; Arena team Paladin + High Wizard + Professor
 
 ## Ranked findings
 
