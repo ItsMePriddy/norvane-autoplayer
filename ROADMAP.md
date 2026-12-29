@@ -96,6 +96,7 @@ Goal: Lv 99, full gear, then rebirth, as fast as possible; then alts to fill the
 - [x] v1.30.0 Map and hunting mode by net zeny once every field member is at 99 and the last job level; Codex map tiers (exp only) at most 6 min of income each
 - [x] v1.30.1 Endless node: 20 points in INT. A dealer's set needed no change: the Storm Wizard moved to 10 Zenith pieces by itself once its Zenith weapon was legendary (L1, 12-28)
 - [x] v1.31.0 MVP coins buy the two extra Tower charges a day; Tower coins finish the skill relics, then refine (the order was already so); Arena team Paladin + High Wizard + Professor
+- [x] v1.32.0 Piece boxes fill the gear Codex; dishes and potions measured, not used (`docs/notes/P16-boxes-and-food.md`)
 
 ## Ranked findings
 

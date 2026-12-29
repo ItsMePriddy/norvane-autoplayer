@@ -17,7 +17,7 @@ late talent.
 | [x] | Random back costume (`comprarCaixaDeCostume`) | 12 | one per Wizard: opens the 4th enchant slot |
 | [~] | Raise a weapon affix to its maximum (`maximizarAfixo`) | 6 | measured +0-4% kills, so only with coins left over |
 | [-] | Costume of your choice (`escolherCostume`) | 24 | same slot for 12 from the random box. The free pick from 25 album cards is used |
-| [-] | Set piece box (`comprarCaixa`, `abrirCaixaDaMochila`) | 5 | always uncommon; the forge makes better pieces |
+| [x] | Set piece box (`abrirCaixaDaMochila`) | 5 | boxes from the bag fill the gear Codex: 1 per uncommon slot, 4 fused per rare slot (P16). Buying more (`comprarCaixa`) is not done |
 | [-] | Treasure Map (`comprarMapaDoTesouro`) | 4 | champions drop more than get used |
 | [-] | 10 Elunium, Oridecon, Phracon or Emveretarcon (`buyEquipmentWithCoins`) | 1 | the party has a surplus |
 | [x] | Tower charge for MVP coins | 10, then 20, twice a day: about 400 Tower coins each at record 114, bought while a relic still needs them; 100 coins stay (docs/notes/P15-endgame.md) | `onComprarCarga` |
@@ -48,7 +48,7 @@ late talent.
 | [x] | Cards and album | | `cartas` `botao-cartas` `reciclarCarta` `reciclarSobrando` `entregarCostumesDoAlbum` |
 | [x] | Selling, drop rules, padlocks, bag room | bag 135 pieces + 15 per two levels of Enlarge Weight Limit; the fusion pile is not counted (`docs/notes/P11-bag.md`) | `venda_automatica` `sellAllMaterials` `sellPriceFor` |
 | [x] | Gifts, old boxes | since game 1.2.2 boss drops go straight to the bag; the script no longer opens the storage | `botao-armazem` `botao-de-caixa` `coletarDoArmazem` `coletarTudoDoArmazem` `abrirCaixaDoArmazem` `abrirCaixaAntiga` `guardarNoArmazem` `botao-mensagens` `resgatarPresente` `entregarPresenteDaPromocao` |
-| [-] | Kitchen and food | a +5 dish costs 10k z per dose for about +6% of one character; beaten bosses are collected without a fight, so it would only help a first win | `cozinha` `cozinhar` `guardarIngredientesDaCozinha` `comprarComida` `comerUm` `comerNoGrupo` `comerSozinho` |
+| [-] | Kitchen and food | measured in P16: attack speed potions bring the six nothing beside a Priest, element potions nothing on the present maps, a +5 dish 0-0.5% | `cozinha` `cozinhar` `guardarIngredientesDaCozinha` `comprarComida` `comerUm` `comerNoGrupo` `comerSozinho` |
 | [-] | Own storage (game 1.2.2, 300 pieces) | the script sells, hands in or forges what it finds; only gear that did not fit a full bag lands there by itself | `onColetarTudo` `guardarPecaNoStorage` `guardarPilhaNoStorage` `onGuardarNoStorage` `onGuardarPeca` `onGuardarPilha` `onTirarPeca` `onTirarPilha` |
 | [-] | Shop gear for zeny | drops and the forge are better | `buyEquipment` |
 | [-] | Wardrobe (saved outfits of gear and build) | the script sets both directly | `trocarPecaDoConjunto` `botao-armario` `guardarNoArmario` `vestirDoArmario` `vestirArmarioDoGrupoSalvo` `guardarGrupo` |
@@ -143,7 +143,7 @@ Details and code evidence: `docs/notes/A1.md` to `A6.md`. Work that follows from
 | [-] | Saved parties | the script seats the party itself; Tower and Arena choose their three without touching the field | `gruposSalvos` `grupoPadrao` `lider` |
 | [x] | Tower team and mode | best three without a repeated class, climbs or collects (note P3-tower) | `escolhidos` `modo` `companheiros` |
 | [-] | Relic sets: one set is enough at first | `conjuntoDeReliquia` `reliquiasGuardadas` |
-| [-] | Game's own auto Codex and auto food: they ignore the script's reserves | `codexAutomatico` `comidaAutomatica` `comidaAutomaticaPausada` |
+| [-] | Game's own auto Codex and auto food: they ignore the script's reserves. The player's own auto food is left alone | `codexAutomatico` `comidaAutomatica` `comidaAutomaticaPausada` |
 | [ ] | Endless attribute talent: 20 points, INT planned (docs/notes/P15-endgame.md) | `talentosAtributos` |
 | [-] | Spread hunting: all gather on a champion (game default since 1.2.5) or not: the default stays, not measured | `semJuntarNoCampeao` `onSetJuntarNoCampeao` |
 | [-] | "Where does it drop" link in the bag: opens the item search, for the player | `onOndeCai` |
