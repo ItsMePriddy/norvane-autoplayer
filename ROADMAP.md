@@ -93,7 +93,7 @@ Goal: Lv 99, full gear, then rebirth, as fast as possible; then alts to fill the
 - [x] Zeny maps, unbeaten bosses, Arena and Tower teams measured; no new character needed
 - [x] v1.29.4 Forge: weapon types outside the ten set slots count as spare, so the best weapons can become legendary and the bag empties
 - [x] v1.29.5, v1.29.6 Bosses: the game's own level gate (never above 99), and a rule that lets Hydrolancer through: four new boss pages; a quick new fight goes before collecting
-- [ ] Map choice by zeny once every field member is capped; no more exp tests, Codex tiers judged without the road to 99
+- [x] v1.30.0 Map and hunting mode by net zeny once every field member is at 99 and the last job level; Codex map tiers (exp only) at most 6 min of income each
 - [ ] Endless node: 20 points in INT; a dealer's set may move up a family together with its weapon
 - [ ] MVP coins buy the two extra Tower charges a day; Tower coins finish the skill relics, then refine; Arena team Paladin + High Wizard + Professor
 
@@ -131,7 +131,7 @@ The complete list, checked against the game's code, is in MECHANICS.md. After a 
 
 | | Mechanic | State and next step |
 |---|---|---|
-| [x] | Map choice | trial > daily quest > Bestiary trip > catch-up > loot when short > gear > exp |
+| [x] | Map choice | trial > daily quest > Bestiary trip > catch-up > loot when short > gear > exp (zeny once everybody on the field is capped) |
 | [x] | Hunting mode (Together / Spread / Puller) | v1.14.0: score = kills/h minus potion cost against income (weight 0.25 rich, 0.5 ok, 1 low). A mode far behind is out after 90 s, the chosen one stays measured, swaps at most every 10 min. Two clear wins skip the test elsewhere, but not where monsters hit over 35% harder. Engine, Lv 35-49 party: Spread wins on Marin Glacier (6.3k kills/h, Together 4.4k, Puller 3.8k), Ant Hell, Payon Cave, Toy Factory; on Goblins it drinks 2.2M z/h against 0.3M, so Together. Live on Marin Glacier without SP potions: Spread 9.1k, Together 6.1k, Puller 4.0k (cut after 92 s). Puller never won clearly up to Lv 60 with 1st jobs: test again after the job change |
 | [~] | Party plan | v1.12.0: Crusader, Hunter, 2 Wizards, Priest, Knight; about 38% faster than the old plan at Lv 62 in the engine (table in STRATEGY.md). Next: measure the rebirth jobs before Lv 99; a Katar Assassin as a 7th character for MVPs once the six are at Lv 60 |
 | [~] | Builds, skill order | v1.16.0 (game 1.0.14 custom builds): Wizards get "NVA Wizard", +9% kills/h at Lv 72 in the engine, a tie at Lv 55-63 and 82, so never a paid upgrade. Other classes keep presets: no order beat them. Fixed: the script would have paid to move a player's own custom build back to the preset, and it budgeted half the real swap price. Tested with the game's own functions, not live yet. v1.16.1 answers the class change window, which blocked everything (seen live). Next: rebirth jobs |
