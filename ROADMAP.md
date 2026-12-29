@@ -91,7 +91,7 @@ Goal: Lv 99, full gear, then rebirth, as fast as possible; then alts to fill the
 ## Phase 8: Endgame (all six at 99/70, note P15-endgame)
 
 - [x] Zeny maps, unbeaten bosses, Arena and Tower teams measured; no new character needed
-- [ ] Forge: weapon types outside the ten set slots count as spare, so the best weapons can become legendary and the bag empties
+- [x] v1.29.4 Forge: weapon types outside the ten set slots count as spare, so the best weapons can become legendary and the bag empties
 - [ ] Bosses: no level limit once the party is capped, and a rule that lets Hydrolancer through: four new boss pages
 - [ ] Map choice by zeny once every field member is capped; no more exp tests, Codex tiers judged without the road to 99
 - [ ] Endless node: 20 points in INT; a dealer's set may move up a family together with its weapon

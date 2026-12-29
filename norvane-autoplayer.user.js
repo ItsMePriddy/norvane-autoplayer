@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Norvane Idle Autoplayer
 // @namespace    norvane-autoplayer
-// @version      1.29.3
+// @version      1.29.4
 // @description  Autoplayer for Norvane Idle (ro-idle.pages.dev): map progression, jobs, builds, gear, quests, party.
 // @match        https://ro-idle.pages.dev/*
 // @grant        none
@@ -25,7 +25,7 @@
  */
 (function () {
   'use strict';
-  const VERSION = '1.29.3';
+  const VERSION = '1.29.4';
   const LS_KEY = 'nva.config.v1';
   const LS_MEM = 'nva.memory.v1';
 
@@ -403,8 +403,9 @@
     for (const id of Object.keys(mem.freed || {})) if (!here.has(id)) { delete mem.freed[id]; changed = true; }
     for (const e of bag) {
       const mm = /^set_([a-z]+)_([a-z]+)_([a-z_0-9]+)$/.exec(e.itemId || '');
-      if (!mm || !SET_SLOTS.includes(mm[3])) continue; // extra weapon types (mace, spear...) do not fill the slot
-      if (!bagSince.has(e.instanceId)) bagSince.set(e.instanceId, now);
+      if (!mm) continue;
+      if (!bagSince.has(e.instanceId)) bagSince.set(e.instanceId, now); // every set piece: the forge only takes what has lain here for 3 min
+      if (!SET_SLOTS.includes(mm[3])) continue; // extra weapon types (mace, spear...) do not fill the slot
       const k = mm[1] + ':' + mm[2];
       if (now - bagSince.get(e.instanceId) < 2 * 60000 || (mem.setSeen[k] || []).includes(mm[3])) continue;
       (mem.setSeen[k] = mem.setSeen[k] || []).push(mm[3]); changed = true;
